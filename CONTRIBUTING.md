@@ -24,7 +24,12 @@ git_scan/
   data/review-prompt.md # the reviewer's instructions, sent with every batch
   data/review-schema.json # the result shape the runner is held to
 tests/unit/             # sociable unit tests
+tests/integration/agent/ # live reviewer tests (make test-agent)
 skills/safe-commit/     # the agent skill for committing with git-scan (ships as is)
+docs/configuration.md   # config layers, patterns, judgment, groups, trusted repos
+docs/privacy-review.md  # privacy review, runners, relaxed reviews, hosts
+docs/hooks.md           # hook installation, push gate, CLI usage, checks
+docs/git-identity.md    # optional per-remote git identity rules
 docs/MCP.md             # MCP server: install, registration, tools
 docs/safe-commit.md     # the skill's maintainer notes (never shipped with it)
 ```
@@ -592,18 +597,21 @@ records a review. Rules:
   the user names in `trusted_repos` may say `require_review: false`, and
   then none is needed there. A trusted repository that says nothing still
   needs the review.
-- **Opt-in.** Without `--pre-push` nothing about pushing changes; without
-  `require_review` nothing about reviews does.
+- **Full protection by default, opt-out with `--commit-only`.** Plain
+  `hook install` enables both the push gate and `require_review`; `--commit-only`
+  installs commit hooks only, and `--pre-push` installs the push gate without
+  enabling `require_review`.
 
 ## No user config
 
-A full scan without the user layer's `patterns` key runs no checks and
-returns a refusal (`ScanReport.refusal`) instead: listing passes from checks
-that had nothing personal to check would mislead. The refusal ends with setup
-instructions, or with the text in `missing-config-help` beside the user layer
-(`hook install --missing-config-help`). That text is kept outside the user
-layer because the user layer is what's missing; it never appears in other
-output. A `--step` run is not refused.
+Out of the box, a scan or review runs immediately using the built-in and
+environment layers even when `~/.config/git-scan/git-scan.yaml` does not
+exist yet. Machines that manage personal config via dotfiles or an ephemeral
+cloud VM setup can opt into fail-closed refusal with
+`git-scan hook install --require-user-config` (or `--missing-config-help`,
+which implies it). When that opt-in sentinel is present beside the user layer,
+a full scan without the user layer's `patterns` key runs no checks and returns
+a refusal (`ScanReport.refusal`). A `--step` run is never refused.
 
 ## Testing
 
@@ -611,7 +619,7 @@ output. A `--step` run is not refused.
 make test                       # creates .venv and runs the unit tests
 .venv/bin/python -m pytest -q   # after make setup
 .venv/bin/python -m pytest -q --durations=10   # find slow tests
-make test-agent                 # the review against the real reviewer (needs the claude CLI; see below)
+make test-agent                 # the review against the real reviewer (claude, agy, or configured runner)
 ```
 
 Bare `pytest` runs `tests/unit/` only: `pyproject.toml` ignores
@@ -682,17 +690,15 @@ behavior, marks and the push gate with no model and no network.
 
 ### The review against the real reviewer
 
-`tests/integration/agent/test_review_live.py` runs `git-scan review` with
-the `claude` preset: a clean commit must pass and be recorded; a commit
-with planted placeholder leaks (a catalog name, an address, a token shape,
-a person named in the commit message) must be refused with findings
-located to the commit and nothing recorded. Assertions are on signals
-(categories, locations, the recorded mark), never on the reviewer's
-wording. The model is pinned in the suite's `conftest.py` so a run is
-comparable with the last one; the preset already strips the reviewer's
-ambient context. It needs the claude CLI on `PATH`, signed in; no API key.
-Run it before a release and after changing `data/review-prompt.md` or the
-schema: `make test-agent`.
+`tests/integration/agent/` runs `git-scan review` against a real reviewer
+(`claude`, `agy`, or the runner configured in the user's `git-scan.yaml`,
+always inside an isolated config sandbox): `test_review_live.py` verifies core
+review mechanics and relaxed mode, and `test_builtin_nuance_live.py` verifies
+true positives and benign false-positive resistance for the built-in OOB nuance
+entries (`confidential-business`, `sensitive-commentary`). Assertions are on
+signals (categories, locations, the recorded mark), never on the reviewer's
+wording. Run it before a release and after changing `data/review-prompt.md`,
+built-in review entries, or the schema: `make test-agent`.
 
 ### Agent eval of the hook messages
 

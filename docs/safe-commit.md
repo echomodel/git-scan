@@ -28,11 +28,14 @@ never in this public skill.
 The setup section runs before anything else and changes nothing when git-scan,
 its hooks and its configuration are already in place.
 
-- **Without a configuration, git-scan refuses every commit.** Its refusal
-  text is replaced at install time with whatever the user's environment
-  needs (`git-scan hook install --missing-config-help`). That text, not this
-  skill, says how the configuration is restored; the skill says to follow it
-  exactly and never to improvise one.
+- **When strict user config is enabled (`--require-user-config` or
+  `--missing-config-help`), git-scan refuses every commit without a user
+  configuration.** Its refusal text can be replaced at install time with
+  whatever the user's environment needs (`git-scan hook install
+  --missing-config-help`). That text, not this skill, says how the
+  configuration is restored; the skill says to follow it exactly and never to
+  improvise one. Without that opt-in, git-scan runs out of the box using its
+  built-in and environment checks.
 
 ## The review and the push gate
 

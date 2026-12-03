@@ -53,8 +53,8 @@ author and committer emails, in one pass, with findings starting
 
 States in `hook_status` are `installed`, `outdated`, `other`, or `absent`,
 decided by exact match against the scripts git-scan has shipped; the
-content of an `other` hook is never inspected. See the README's
-[Hook installation](../README.md#hook-installation) for what each state
+content of an `other` hook is never inspected. See
+[Hook installation](hooks.md#hook-installation) for what each state
 means.
 
 ## Notes for agents
