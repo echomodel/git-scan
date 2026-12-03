@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from git_scan.sdk.config import load_config, ConfigError, write_missing_config_help
+from git_scan.sdk.config import (
+    load_config, ConfigError, write_missing_config_help, write_require_user_config,
+)
 from git_scan.sdk.scanner import run_scan
 
 
@@ -21,16 +23,23 @@ def _repo(tmp_path):
     return repo
 
 
-def test_missing_user_config_refuses_before_any_check(tmp_path):
+def test_missing_user_config_runs_oob_by_default_and_refuses_when_required(tmp_path):
     _user_file().unlink()
-    report = run_scan(str(_repo(tmp_path)))
+    repo = _repo(tmp_path)
+    oob = run_scan(str(repo))
+    assert not oob.failed and oob.refusal == []
+    assert any(c.name == "Personal patterns" and c.passed for c in oob.checks)
+
+    write_require_user_config(True)
+    report = run_scan(str(repo))
     assert report.failed and report.checks == []
     text = "\n".join(report.refusal)
     assert "no user config on this machine" in text and "Commit refused" in text
     assert "git-scan patterns add" in text and "git-scan patterns clear" in text
 
 
-def test_user_config_without_patterns_key_refuses(tmp_path):
+def test_user_config_without_patterns_key_refuses_when_required(tmp_path):
+    write_require_user_config(True)
     _user_file().write_text("thresholds:\n  cents_review: 100\n")
     report = run_scan(str(_repo(tmp_path)))
     assert report.failed and report.checks == []
@@ -99,7 +108,8 @@ def test_pattern_counts_and_sources(tmp_path):
     assert config.pattern_sources["me"] == "user"
     assert config.pattern_sources["github-pat"] == "built-in"
     assert config.pattern_counts["personal"] == 1
-    assert config.pattern_counts["built-in"] >= 15
+    assert config.pattern_counts["built-in"] >= 14
+    assert config.pattern_counts["judgment"] >= 4
 
 
 def test_match_specifics_ignore_case_and_notes_are_accepted(tmp_path):
@@ -119,9 +129,9 @@ def test_match_specifics_ignore_case_and_notes_are_accepted(tmp_path):
     assert [p["id"] for p in config.judgment_patterns if p["id"] in ("card", "me")] == ["card"]
     assert [p["id"] for p in config.scan_patterns if p["id"] in ("card", "me")] == ["me"]
     assert config.notes == ["a city is a finding only beside an address"]
-    derived_judgment = [p for p in config.judgment_patterns
-                        if config.pattern_sources[p["id"]] == "environment"]
-    assert config.pattern_counts["judgment"] == 1 + len(derived_judgment)
+    non_user_judgment = [p for p in config.judgment_patterns
+                         if config.pattern_sources[p["id"]] in ("environment", "built-in")]
+    assert config.pattern_counts["judgment"] == 1 + len(non_user_judgment)
     assert config.pattern_counts["personal"] == 1
 
 

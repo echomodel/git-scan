@@ -47,15 +47,16 @@ def test_aws_access_key_detected(tmp_path):
     assert not check.passed
 
 
-def test_uuid_detected(tmp_path):
+def test_uuid_detected_as_judgment(tmp_path):
     repo = _init_repo(tmp_path)
     fake_uuid = "a1b2c3d4-" + "e5f6-7890-" + "abcd-ef1234567890"
     (repo / "config.yaml").write_text(f"user_id: {fake_uuid}")
     subprocess.run(["git", "-C", str(repo), "add", "config.yaml"], check=True)
 
     report = run_scan(str(repo), only_step="patterns")
-    check = next(c for c in report.checks if c.name == "Patterns")
-    assert not check.passed
+    by_name = {c.name: c for c in report.checks}
+    assert by_name["Patterns"].passed
+    assert not by_name["Judgment"].passed
 
 
 def test_gh_personal_access_token_detected(tmp_path):
@@ -241,9 +242,15 @@ def test_three_groups_not_flagged_as_api_key(tmp_path):
     assert _scan_text(tmp_path, f"ref = {text}").passed
 
 
-def test_uuid_underscore_detected(tmp_path):
+def test_uuid_underscore_detected_as_judgment(tmp_path):
+    repo = _init_repo(tmp_path)
     uuid = "_".join(["3f2b8c1a", "9d4e", "4a7b", "8c6d", "1e2f3a4b5c6d"])
-    assert not _scan_text(tmp_path, f"id = {uuid}").passed
+    (repo / "sample.txt").write_text(f"id = {uuid}")
+    subprocess.run(["git", "-C", str(repo), "add", "sample.txt"], check=True)
+    report = run_scan(str(repo), only_step="patterns")
+    by_name = {c.name: c for c in report.checks}
+    assert by_name["Patterns"].passed
+    assert not by_name["Judgment"].passed
 
 
 def _judgment_repo(tmp_path):
@@ -304,12 +311,19 @@ def test_judgment_check_passes_with_no_matches(tmp_path):
 
 
 def test_no_judgment_entries_means_no_judgment_check(tmp_path, monkeypatch):
-    """With no judgment entry anywhere (the derived ones turned off), the
+    """With no judgment entry anywhere (derived and built-in ones turned off), the
     check is not reported at all."""
     monkeypatch.setenv("GIT_AUTHOR_NAME", "Solo")          # a one-word name has no parts
     monkeypatch.delenv("USER", raising=False)
     monkeypatch.delenv("USERNAME", raising=False)
     repo = _init_repo(tmp_path)
+    (repo / "git-scan.yaml").write_text(
+        "patterns:\n"
+        "  - id: uuid-dashed\n    match: ignore\n"
+        "  - id: uuid-compact\n    match: ignore\n"
+        "  - id: uuid-underscore\n    match: ignore\n"
+        "  - id: hex-40\n    match: ignore\n"
+    )
     (repo / "a.txt").write_text("plain\n")
     subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
     report = run_scan(str(repo), only_step="patterns")

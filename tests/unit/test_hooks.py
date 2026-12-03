@@ -198,7 +198,7 @@ def test_a_foreign_commit_msg_hook_is_kept_and_status_says_messages_are_not_scan
 def test_status_has_one_row_per_hook_then_what_git_runs(tmp_path, monkeypatch):
     _repo(tmp_path, monkeypatch)
     hooks = tmp_path / "hooks"
-    _run("hook", "install", "--hooks-dir", str(hooks))
+    _run("hook", "install", "--hooks-dir", str(hooks), "--commit-only")
     lines = _run("hook", "status", "--hooks-dir", str(hooks)).output.splitlines()
     rows = [ln.split()[0] for ln in lines if ln.split()[0] in
             ("pre-commit", "commit-msg", "post-commit", "pre-push")]

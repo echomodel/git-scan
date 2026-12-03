@@ -268,10 +268,10 @@ def test_match_values_are_validated(repo):
 def test_remove_writes_match_ignore_and_restore_drops_it(repo):
     assert _run("patterns", "remove", "hex-40").exit_code == 0
     assert {"id": "hex-40", "match": "ignore"} in yaml.safe_load(_user_file().read_text())["patterns"]
-    assert _checks(repo, "a" * 40 + "\n")[1]["Patterns"].passed
+    assert _checks(repo, "a" * 40 + "\n")[1]["Judgment"].passed
     assert _run("patterns", "restore", "hex-40").exit_code == 0
     assert not any(e["id"] == "hex-40" for e in yaml.safe_load(_user_file().read_text())["patterns"])
-    assert not _checks(repo, "a" * 40 + "\n")[1]["Patterns"].passed
+    assert not _checks(repo, "a" * 40 + "\n")[1]["Judgment"].passed
     # an edited built-in that is then turned off keeps its other overrides on restore
     assert _run("patterns", "edit", "hex-40", "--exclude-file", "docs/*").exit_code == 0
     assert _run("patterns", "remove", "hex-40").exit_code == 0
@@ -292,14 +292,18 @@ def test_the_mcp_result_has_no_exposure_field(repo):
 def test_the_built_in_entries_say_what_a_match_does(repo):
     config = load_config(str(repo))
     by_id = {p["id"]: p for p in config.patterns if config.pattern_sources[p["id"]] == "built-in"}
-    assert all("match" not in by_id[i] and "relaxed" not in by_id[i] for i in ("github-pat", "hex-40"))
+    assert "match" not in by_id["github-pat"] and "relaxed" not in by_id["github-pat"]
+    for ident in ("uuid-dashed", "uuid-compact", "uuid-underscore", "hex-40"):
+        assert by_id[ident].get("match") == "judgment"
     home = by_id["user-home-path"]
     assert home["specifics"] == "a user's home-directory path" and home["relaxed"] == "warn"
     assert re.search(home["pattern"], "/home/jane/x") and re.search(home["pattern"], "C:\\Users\\jane\\x")
     for id, match, relaxed in (("credentials", None, None), ("financial", None, None),
                                ("account-ids", None, None), ("people", "judgment", "warn"),
                                ("trackers", None, "warn"), ("personal-framing", "judgment", "ignore"),
-                               ("history", None, "ignore")):
+                               ("history", None, "ignore"),
+                               ("confidential-business", "judgment", "ignore"),
+                               ("sensitive-commentary", "judgment", "ignore")):
         entry = by_id[id]
         assert "pattern" not in entry and entry["specifics"], id
         assert entry.get("match") == match and entry.get("relaxed") == relaxed, id

@@ -29,6 +29,7 @@ commit as reviewed when none of its findings is ``block``.
 
 from __future__ import annotations
 
+import errno
 import json
 import re
 import shlex
@@ -40,7 +41,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
 from . import marks, relaxed
-from .config import entry_match, load_config, MergedConfig, MATCHES
+from .config import entry_match, load_config, MergedConfig, MATCHES, require_user_config_enabled
 from .sources import LOG_ARGS
 from .steps.patterns import compile_patterns
 from .user_patterns import export_patterns
@@ -50,7 +51,11 @@ PROMPT_FILE = DATA / "review-prompt.md"
 SCHEMA_FILE = DATA / "review-schema.json"
 
 DEFAULT_TIMEOUT = 600          # seconds per batch
-DEFAULT_BATCH_BYTES = 200_000  # patch and message text per prompt
+DEFAULT_BATCH_BYTES = 200_000  # patch and message text per prompt (stdin runners)
+# Linux enforces MAX_ARG_STRLEN = 128 KiB per argv element; runners that take
+# the prompt via `-p <prompt>` use a smaller batch default and guard before exec.
+ARGV_DEFAULT_BATCH_BYTES = 80_000
+ARGV_PROMPT_MAX_BYTES = 110_000
 
 # The reviewer reports each finding under the entry it matched; git-scan
 # applies that entry's ``match`` (``sort_findings``), never the reviewer's
@@ -298,10 +303,35 @@ def covers(reported: Sequence[str], shas: Sequence[str]) -> List[str]:
     return [s for s in shas if not any(s.startswith(r) or r.startswith(s) for r in ids)]
 
 
+def _uses_argv_prompt(argv: Sequence[str]) -> bool:
+    """Whether ``argv`` passes the prompt as the argument after a trailing ``-p``."""
+    return bool(argv) and argv[-1] == "-p"
+
+
+def runner_status(repo_path: str = ".") -> str:
+    """One-line local status of the review runner (no network, no subprocess)."""
+    config = load_config(repo_path)
+    try:
+        name, argv = resolve_runner(config)
+    except ReviewError as e:
+        return f"not found ({e})"
+    exe = shutil.which(argv[0]) or argv[0]
+    return f"{name} -> {exe}"
+
+
 def run_batch(argv: List[str], prompt: str, timeout: int) -> dict:
     started = time.monotonic()
-    cmd = list(argv) + [prompt] if argv and argv[-1] == "-p" else argv
-    stdin_text = None if argv and argv[-1] == "-p" else prompt
+    uses_argv = _uses_argv_prompt(argv)
+    if uses_argv:
+        prompt_bytes = len(prompt.encode("utf-8"))
+        if prompt_bytes > ARGV_PROMPT_MAX_BYTES:
+            raise ReviewError(
+                f"review prompt ({prompt_bytes:,} bytes) exceeds the single-argument limit "
+                f"({ARGV_PROMPT_MAX_BYTES:,} bytes) for '{argv[0]} -p'; split large commits "
+                "or review with a stdin-capable runner (nothing recorded)"
+            )
+    cmd = list(argv) + [prompt] if uses_argv else argv
+    stdin_text = None if uses_argv else prompt
     try:
         res = subprocess.run(cmd, input=stdin_text, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -309,6 +339,11 @@ def run_batch(argv: List[str], prompt: str, timeout: int) -> dict:
                           "Run again (reviewed commits are skipped), or raise the limit: "
                           "git-scan config review-timeout SECONDS")
     except OSError as e:
+        if e.errno == errno.E2BIG:
+            raise ReviewError(
+                f"review prompt exceeded OS argument size limit for '{argv[0]}'; "
+                "split large commits or use a stdin-capable runner (nothing recorded)"
+            )
         raise ReviewError(f"could not start the reviewer runner: {e}")
     if res.returncode != 0:
         tail = (res.stderr or res.stdout).strip().splitlines()[-3:]
@@ -334,14 +369,15 @@ def review(repo_path: str = ".", commits: Optional[List[str]] = None,
     is no commit to record, so the push gate is unaffected."""
     say = progress or (lambda _msg: None)
     config = load_config(repo_path)
-    if not config.user_patterns_defined:
+    if not config.user_patterns_defined and require_user_config_enabled():
         raise ReviewError("no personal patterns are configured; set them up (or declare none "
                           "with: git-scan patterns clear) before reviewing")
     name, argv = resolve_runner(config, runner)
     mode, why = review_mode(repo_path, config, relaxed_review)
     say(f"{mode} review ({why})")
     timeout = timeout or int(config.review.get("timeout") or DEFAULT_TIMEOUT)
-    batch_bytes = batch_bytes or int(config.review.get("batch_bytes") or DEFAULT_BATCH_BYTES)
+    default_batch = ARGV_DEFAULT_BATCH_BYTES if _uses_argv_prompt(argv) else DEFAULT_BATCH_BYTES
+    batch_bytes = batch_bytes or int(config.review.get("batch_bytes") or default_batch)
 
     texts: Dict[str, str] = {}
     for p in publish:

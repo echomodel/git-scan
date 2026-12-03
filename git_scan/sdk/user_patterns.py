@@ -760,6 +760,43 @@ def set_setting(name: str, value, repo_path: str = ".", project: bool = False) -
     _write(path, data)
 
 
+def format_review_runner(value) -> str:
+    """Human-readable representation of ``review.runner``."""
+    if value is None:
+        return "unset"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        preset = value.get("preset", "")
+        cmd = value.get("command", "")
+        return f"{preset} ({cmd})" if preset and cmd else str(value)
+    if isinstance(value, list):
+        return ", ".join(format_review_runner(item) for item in value)
+    return str(value)
+
+
+def set_review_runner(name: str, path: Optional[str] = None, repo_path: str = ".",
+                      project: bool = False) -> str:
+    """Set ``review.runner`` to a preset/command name, or a preset with an explicit binary path."""
+    name = str(name).strip()
+    if not name:
+        raise PatternError("review-runner: expected a runner name or command")
+    if path is not None:
+        if name not in ("claude", "agy"):
+            raise PatternError(f"review-runner: --path requires a known preset (claude or agy), got '{name}'")
+        cmd = str(path).strip()
+        if not cmd:
+            raise PatternError("review-runner: --path must not be empty")
+        value = {"preset": name, "command": cmd}
+    else:
+        value = name
+    target = target_path(repo_path, project)
+    data = _read(target)
+    data.setdefault("review", {})["runner"] = value
+    _write(target, data)
+    return format_review_runner(value)
+
+
 def layer_status(repo_path: str = ".") -> List[dict]:
     """Each layer's path and whether its file exists."""
     return [{"layer": name, "path": str(path), "exists": path.is_file()}

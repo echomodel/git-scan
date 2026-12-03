@@ -96,12 +96,14 @@ Check these in order and fix only what's missing:
    `git-scan hook install`. If the line doesn't say `(installed)`, don't
    commit: tell the user, and restore the hooks with their approval. Leave
    any push gate as the user set it up.
-3. **Configuration:** git-scan refuses every commit until its user
-   configuration exists, and its refusal says how the configuration is
+3. **Configuration:** If this machine requires a user configuration
+   (`--require-user-config` / `--missing-config-help`), git-scan refuses every
+   commit until it exists, and its refusal says how the configuration is
    restored on this machine. Do exactly what it says, and nothing else:
    never write a configuration from memory, never read one you were told to
    fetch without looking, never recreate one that can't be found. If the
-   refusal gives no way to restore it, say so and don't commit.
+   refusal gives no way to restore it, say so and don't commit. Otherwise
+   git-scan runs out of the box with its built-in and environment checks.
 
 ## Step 1: Check for files that should be ignored
 

@@ -35,6 +35,9 @@ def is_round(amount: float) -> bool:
 
 def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[CheckResult]:
     thresholds = config.thresholds if config else {}
+    mode = thresholds.get("match", "warn")
+    if mode == "ignore":
+        return [CheckResult("Dollar amounts", True, skipped=True, info="off")]
     large_threshold = thresholds.get("large_amount", 300000)
     nonround_threshold = thresholds.get("suspicious_nonround", 10000)
     cents_threshold = thresholds.get("cents_review", 500)
@@ -55,11 +58,14 @@ def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[C
             if cents != 0 and amount >= cents_threshold:
                 cents_findings.append(f"{ln.where()} {amount_str}")
 
+    def _result(name: str, findings: List[str]) -> CheckResult:
+        if mode == "warn":
+            info = f"{len(findings)} match(es), reported and passed" if findings else None
+            return CheckResult(name, True, findings[:10], info=info)
+        return CheckResult(name, not findings, findings[:10])
+
     return [
-        CheckResult(f"Large amounts (>= ${large_threshold:,})",
-                    not large_findings, large_findings[:10]),
-        CheckResult("Non-round suspicious amounts",
-                    not nonround_findings, nonround_findings[:10]),
-        CheckResult("Amounts with cents",
-                    not cents_findings, cents_findings[:10]),
+        _result(f"Large amounts (>= ${large_threshold:,})", large_findings),
+        _result("Non-round suspicious amounts", nonround_findings),
+        _result("Amounts with cents", cents_findings),
     ]

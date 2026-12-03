@@ -15,7 +15,9 @@ from git_scan.sdk import marks
 from git_scan.sdk import review as review_sdk
 from git_scan.sdk import relaxed as relaxed_sdk
 from git_scan.sdk import hosts as hosts_sdk
-from git_scan.sdk.config import load_config, ConfigError, write_missing_config_help
+from git_scan.sdk.config import (
+    load_config, ConfigError, write_missing_config_help, write_require_user_config,
+)
 
 
 @click.group(invoke_without_command=True)
@@ -52,7 +54,7 @@ def _echo_checks(report, verbose=False, hide_skipped=False, failed_only=False, e
             continue
         if check.passed and failed_only:
             continue
-        warned = check.passed and check.name == "Warnings" and check.findings
+        warned = check.passed and bool(check.findings)
         if warned:
             status, style = "WARN", "yellow"
         elif check.passed:
@@ -1044,13 +1046,17 @@ def config():
 
 @config.command("path")
 def config_path():
-    """Show each config layer's file and whether it exists."""
+    """Show each config layer's file, whether it exists, and the resolved review runner."""
     for row in up.layer_status():
         mark = "present" if row["exists"] else "absent"
         click.echo(f"  {row['layer']:<11} {row['path']}  ({mark})")
         if row["layer"] == "built-in":
             click.echo("  environment derived from this machine: git author name and email, "
                        "login name, home directory, .env  (not a file)")
+    try:
+        click.echo(f"  runner      {review_sdk.runner_status('.')}")
+    except ConfigError:
+        pass
 
 
 @config.command("migrate")
@@ -1107,8 +1113,32 @@ def _setting_command(name: str):
         click.echo(f"{name} set to {value}")
 
 
+@config.command("review-runner")
+@click.argument("name", required=False)
+@click.option("--path", "command_path", default=None, metavar="PATH",
+              help="Explicit binary path for a known preset (claude or agy).")
+@click.option("--project", is_flag=True, help="Write the repo's git-scan.yaml instead of yours.")
+def config_review_runner(name, command_path, project):
+    """The headless agent CLI that runs the privacy review: claude, agy, or a command.
+
+    No value shows the current one. Pass --path to point a known preset
+    (claude or agy) at a binary not on PATH or under another name.
+    """
+    if name is None:
+        if command_path is not None:
+            _fail(click.UsageError("--path requires a runner preset name (claude or agy)"))
+        click.echo(up.format_review_runner(up.get_setting("review-runner")))
+        return
+    try:
+        shown = up.set_review_runner(name, path=command_path, project=project)
+    except (up.PatternError, up.ConfigError) as e:
+        _fail(e)
+    click.echo(f"review-runner set to {shown}")
+
+
 for _name in up.SETTINGS:
-    _setting_command(_name)
+    if _name != "review-runner":
+        _setting_command(_name)
 
 
 # --- hook -------------------------------------------------------------------
@@ -1128,47 +1158,54 @@ _DIR = click.option("--hooks-dir", default=None,
 @_LOCAL
 @_DIR
 @click.option("--force", is_flag=True, help="Replace hooks that are not git-scan scripts.")
+@click.option("--commit-only", "commit_only", is_flag=True,
+              help="Install only pre-commit and commit-msg (skip the push gate and review requirement).")
 @click.option("--pre-push", "pre_push", is_flag=True,
-              help="Also refuse pushes of commits that were not scanned (the push gate).")
+              help="Install the push gate without turning on require-review (already on by default).")
 @click.option("--require-review", "require_review", is_flag=True,
-              help="With --pre-push: also refuse a push until a privacy review is recorded.")
+              help="Require a recorded privacy review before every push (on by default).")
+@click.option("--require-user-config", "require_user_config", is_flag=True,
+              help="Refuse commits and reviews until ~/.config/git-scan/git-scan.yaml defines personal patterns.")
 @click.option("--missing-config-help", "missing_config_help", default=None, metavar="TEXT",
               help="Shown instead of setup instructions when a commit is refused "
-                   "because the user config is missing.")
-def hook_install(local, hooks_dir, force, pre_push, require_review, missing_config_help):
-    """Install the pre-commit and commit-msg hooks.
+                   "because the user config is missing (implies --require-user-config).")
+def hook_install(local, hooks_dir, force, commit_only, pre_push, require_review,
+                 require_user_config, missing_config_help):
+    """Install the git-scan hooks (pre-commit, commit-msg, post-commit, pre-push).
 
-    pre-commit scans each staged change; commit-msg scans each commit
-    message. An earlier git-scan script is upgraded. Anything else already
-    there is left alone unless --force: another tool's commit-msg hook is
-    kept and the rest installed (commit messages are then not scanned);
-    any other hook in the way stops the install.
+    By default installs both the commit hooks and the push gate and enables
+    'config require-review on', so every commit is scanned and every push
+    requires a clean privacy review. Pass --commit-only for commit-time
+    scanning only.
 
-    \b
-    --pre-push adds the push gate: a pre-push hook that scans every commit
-    being pushed (skipping ones the hooks already cleared; a post-commit
-    hook remembers each commit whose scan passed) and refuses the push on findings.
-    --require-review makes it also refuse a push until 'git-scan review' has
-    passed for the unpushed commits.
+    An earlier git-scan script is upgraded. Anything else already there is
+    left alone unless --force: another tool's commit-msg hook is kept and
+    the rest installed (commit messages are then not scanned); any other
+    hook in the way stops the install.
     """
-    if require_review and not pre_push:
-        _fail(click.UsageError("--require-review needs --pre-push"))
+    if commit_only and (pre_push or require_review):
+        _fail(click.UsageError("--commit-only cannot be combined with --pre-push or --require-review"))
+    install_push = not commit_only
+    enable_review = not commit_only and (require_review or not pre_push)
     try:
-        click.echo(install_hook(hooks_dir, force=force, local=local, pre_push=pre_push))
+        click.echo(install_hook(hooks_dir, force=force, local=local, pre_push=install_push))
         if missing_config_help:
             click.echo(f"missing-config help: {write_missing_config_help(missing_config_help)}")
-        if require_review:
+        elif require_user_config:
+            write_require_user_config(True)
+            click.echo("strict user config: commits and reviews require personal patterns to be configured")
+        if enable_review:
             up.set_setting("require-review", True)
             click.echo("push requires: a scan of every commit, and a clean privacy review")
     except (HookError, up.PatternError, up.ConfigError) as e:
         _fail(e)
-    if pre_push:
+    if install_push:
         click.echo("\n".join([
             "",
             "Every push now scans the commits it sends, skipping ones the hooks",
             "already cleared (committing through the hooks does that).",
         ] + (["A push is also refused until 'git-scan review' has passed for its commits."]
-             if require_review else [])))
+             if enable_review else [])))
 
 
 @hook.command("uninstall")

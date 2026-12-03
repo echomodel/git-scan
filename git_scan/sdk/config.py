@@ -135,7 +135,8 @@ def entry_match(entry: dict, relaxed: bool = False) -> str:
 
 
 THRESHOLD_KEYS = {"large_amount", "suspicious_nonround", "suspicious_any",
-                  "cents_review"}
+                  "cents_review", "match"}
+AMOUNT_MATCHES = ("block", "warn", "ignore")
 ENTROPY_KEYS = {"enabled", "threshold", "min_len", "exclusions"}
 EXCLUSION_FIELDS = {"id", "file_glob", "content_pattern", "disabled"}
 
@@ -168,6 +169,32 @@ def write_missing_config_help(text: str) -> Path:
     path = missing_config_help_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text.strip() + "\n")
+    write_require_user_config(True)
+    return path
+
+
+def require_user_config_path() -> Path:
+    """Sentinel beside the user layer: refuse scans/reviews when user patterns are missing."""
+    return user_config_path().parent / "require-user-config"
+
+
+def require_user_config_enabled() -> bool:
+    """Whether a missing user config must refuse scans and reviews.
+
+    Off by default so git-scan works out of the box with built-in and
+    environment checks. Turned on by ``git-scan hook install --require-user-config``
+    (or ``--missing-config-help``).
+    """
+    return require_user_config_path().is_file() or missing_config_help_path().is_file()
+
+
+def write_require_user_config(enabled: bool = True) -> Path:
+    path = require_user_config_path()
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("1\n")
+    elif path.is_file():
+        path.unlink()
     return path
 
 
@@ -287,6 +314,9 @@ def validate_layer(data, path) -> None:
         for k, v in thresholds.items():
             if k not in THRESHOLD_KEYS:
                 errors.append(f"thresholds.{k}: unknown (known: {', '.join(sorted(THRESHOLD_KEYS))})")
+            elif k == "match":
+                if v not in AMOUNT_MATCHES:
+                    errors.append(f"thresholds.match: must be one of {', '.join(AMOUNT_MATCHES)}")
             elif not isinstance(v, (int, float)) or isinstance(v, bool):
                 errors.append(f"thresholds.{k}: must be a number")
 
@@ -490,6 +520,7 @@ class MergedConfig:
     @property
     def thresholds(self) -> dict:
         defaults = {
+            "match": "warn",
             "large_amount": 300000,
             "suspicious_nonround": 10000,
             "suspicious_any": 100000,

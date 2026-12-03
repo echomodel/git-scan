@@ -215,9 +215,9 @@ def test_push_check_by_hand_reports_against_the_upstream(gate):
     assert r.exit_code == 1 and "b.txt:1" in r.output and "push refused (1 commit(s)" in r.output
 
 
-def test_require_review_needs_pre_push(tmp_path):
-    r = _run("hook", "install", "--hooks-dir", str(tmp_path / "hooks"), "--require-review")
-    assert r.exit_code == 1 and "--require-review needs --pre-push" in r.output
+def test_commit_only_cannot_be_combined_with_require_review(tmp_path):
+    r = _run("hook", "install", "--hooks-dir", str(tmp_path / "hooks"), "--commit-only", "--require-review")
+    assert r.exit_code == 1 and "cannot be combined" in r.output
 
 
 def test_there_is_no_command_that_writes_a_mark(gate):

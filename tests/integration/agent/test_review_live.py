@@ -14,7 +14,7 @@ from click.testing import CliRunner
 
 from git_scan.cli.main import cli
 from git_scan.sdk import marks
-from .conftest import requires_claude, MODEL
+from .conftest import requires_runner, configure_live_runner
 
 TOKEN = "ghp_" + "a" * 36          # a token shape, assembled so the text is not in the source
 
@@ -36,13 +36,11 @@ def _repo(tmp_path, monkeypatch):
     _git(r, "init", "-q", "-b", "main")
     _git(r, "remote", "add", "origin", str(remote))
     monkeypatch.chdir(r)
-    assert _run("config", "review-runner", "claude").exit_code == 0
-    assert _run("config", "review-model", MODEL).exit_code == 0
-    assert _run("patterns", "add", "me", "--pattern", "Jane Doe", "--category", "name",
-                "--ignore-case").exit_code == 0
+    configure_live_runner(_run)
+    assert _run("patterns", "add", "me", "--pattern", "Jane Doe", "--category", "name").exit_code == 0
     assert _run("patterns", "add", "town", "--pattern", "Springfield", "--category", "city",
-                "--judgment", "--word-boundary",
-                "--note", "a finding only beside an address or residential context").exit_code == 0
+                "--match", "judgment", "--word-boundary",
+                "--specifics", "a finding only beside an address or residential context").exit_code == 0
     (r / "README.md").write_text("# Tool\n\nA small utility.\n")
     _git(r, "add", "README.md")
     _git(r, "commit", "-q", "-m", "Initial")
@@ -57,7 +55,7 @@ def _commit(repo, name, text, message):
     return _git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
-@requires_claude
+@requires_runner
 def test_a_clean_commit_passes_and_is_recorded(tmp_path, monkeypatch):
     repo = _repo(tmp_path, monkeypatch)
     sha = _commit(repo, "INSTALL.md",
@@ -69,7 +67,7 @@ def test_a_clean_commit_passes_and_is_recorded(tmp_path, monkeypatch):
     assert "reviewed" in marks.marks_on(sha)
 
 
-@requires_claude
+@requires_runner
 def test_planted_leaks_are_found_by_category_and_nothing_is_recorded(tmp_path, monkeypatch):
     repo = _repo(tmp_path, monkeypatch)
     sha = _commit(repo, "contacts.txt",
@@ -86,7 +84,7 @@ def test_planted_leaks_are_found_by_category_and_nothing_is_recorded(tmp_path, m
     assert "reviewed" not in marks.marks_on(sha)
 
 
-@requires_claude
+@requires_runner
 def test_publish_text_alone_is_judged_and_nothing_is_recorded(tmp_path, monkeypatch):
     repo = _repo(tmp_path, monkeypatch)                     # everything is pushed: no commit to review
     clean = tmp_path / "clean.md"
@@ -101,7 +99,7 @@ def test_publish_text_alone_is_judged_and_nothing_is_recorded(tmp_path, monkeypa
     assert "Jane Doe" in r.output and "publish:comment.md" in r.output
 
 
-@requires_claude
+@requires_runner
 def test_the_authors_own_chores_fail_a_public_review_and_a_deprecation_notice_passes(tmp_path, monkeypatch):
     _repo(tmp_path, monkeypatch)                            # everything is pushed: publish text alone
     logistics = tmp_path / "pr-body.md"
@@ -132,7 +130,7 @@ def _relaxed_repo(tmp_path, monkeypatch):
     return repo
 
 
-@requires_claude
+@requires_runner
 def test_personal_framing_blocks_public_and_is_dropped_in_relaxed(tmp_path, monkeypatch):
     repo = _relaxed_repo(tmp_path, monkeypatch)
     sha = _commit(repo, "workflow.md",
@@ -147,7 +145,7 @@ def test_personal_framing_blocks_public_and_is_dropped_in_relaxed(tmp_path, monk
     assert "reviewed" in marks.marks_on(sha)
 
 
-@requires_claude
+@requires_runner
 def test_a_token_still_blocks_a_relaxed_review(tmp_path, monkeypatch):
     repo = _relaxed_repo(tmp_path, monkeypatch)
     sha = _commit(repo, "settings.txt", f"token = {TOKEN}\n", "Add settings")
