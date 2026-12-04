@@ -93,8 +93,8 @@ $ git commit -m "Document batch import setup"
 Requires Python 3.11+ and git. For the AI privacy review, have the `claude` or `agy` CLI installed and signed in (no separate API key needed).
 
 ```bash
-# 1. Install the CLI (or: uv tool install git+https://github.com/echoark/git-scan.git)
-pipx install git+https://github.com/echoark/git-scan.git
+# 1. Install the CLI (or: uv tool install git+https://github.com/echomodel/git-scan.git)
+pipx install git+https://github.com/echomodel/git-scan.git
 
 # 2. Install hooks once per machine (commit scan + push gate + AI review)
 git-scan hook install

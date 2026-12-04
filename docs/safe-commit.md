@@ -8,7 +8,7 @@ folder holds only what an agent uses at runtime.
 
 | Part | Owner | Role |
 |---|---|---|
-| git-scan | echoark/git-scan | The scan (hooks), judgment matches to acknowledge, the privacy review it runs itself, and the push gate that requires both |
+| git-scan | echomodel/git-scan | The scan (hooks), judgment matches to acknowledge, the privacy review it runs itself, and the push gate that requires both |
 | git-scan user config | the user's own storage; the user's setup says where | Patterns (scanned and judgment-only, each with its note), notes, allowed emails, identity rules, the review requirement, the reviewer runner |
 | safe-commit | `SKILL.md` | The process: scanner setup, staging, commit, review, push |
 

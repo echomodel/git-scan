@@ -10,7 +10,7 @@ commit because it needs to see the final commit content — including the commit
 message — exactly as it will be pushed.
 
 Two layers protect every push, both run by
-**[git-scan](https://github.com/echoark/git-scan)** and neither
+**[git-scan](https://github.com/echomodel/git-scan)** and neither
 interchangeable with the other:
 
 1. **The scan**, wired as git hooks, catches known secret formats and the
@@ -89,7 +89,7 @@ Step 7 a single time.
 Check these in order and fix only what's missing:
 
 1. **Installed:** `command -v git-scan`. If missing:
-   `pipx install git+https://github.com/echoark/git-scan` (or
+   `pipx install git+https://github.com/echomodel/git-scan` (or
    `python3 -m pip install …` without pipx).
 2. **Hooks:** `git-scan hook status`. Its `git runs:` line names the
    pre-commit hook git will actually run. If there's no pre-commit hook, run
