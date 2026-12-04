@@ -714,8 +714,8 @@ SETTINGS = {
     "entropy-enabled": ("entropy", "enabled", bool, "Run the entropy scan"),
     "entropy-threshold": ("entropy", "threshold", float, "Shannon entropy that flags a token"),
     "entropy-min-len": ("entropy", "min_len", int, "Shortest token the entropy scan considers"),
-    "require-review": ("push", "require_review", bool,
-                       "Refuse a push until the privacy review has passed for its commits"),
+    "require-review": ("push", "require_review", "push_review_mode",
+                       "Privacy review on push: auto (run on push), manual (require 'git-scan review' first), or off"),
     "review-runner": ("review", "runner", str,
                       "The headless agent CLI that runs the privacy review: claude, agy, or a command"),
     "review-model": ("review", "model", str,
@@ -728,14 +728,31 @@ SETTINGS = {
 
 
 def get_setting(name: str, repo_path: str = "."):
-    section, key, _, _ = SETTINGS[name]
+    section, key, typ, _ = SETTINGS[name]
     config = load_config(repo_path)
+    if typ == "push_review_mode":
+        return config.push_review_mode
     return config.raw.get(section, {}).get(key)
 
 
-def set_setting(name: str, value, repo_path: str = ".", project: bool = False) -> None:
+def set_setting(name: str, value, repo_path: str = ".", project: bool = False):
     section, key, typ, _ = SETTINGS[name]
-    if typ is bool:
+    if typ == "push_review_mode":
+        if isinstance(value, bool):
+            value = "auto" if value else "off"
+        elif isinstance(value, str):
+            low = value.strip().lower()
+            if low in ("auto", "on", "true", "yes"):
+                value = "auto"
+            elif low == "manual":
+                value = "manual"
+            elif low in ("off", "false", "no", "disabled"):
+                value = "off"
+            else:
+                raise PatternError(f"{name}: expected auto, manual, or off")
+        else:
+            raise PatternError(f"{name}: expected auto, manual, or off")
+    elif typ is bool:
         if isinstance(value, str):
             if value.lower() in ("on", "true", "yes"):
                 value = True
@@ -758,6 +775,7 @@ def set_setting(name: str, value, repo_path: str = ".", project: bool = False) -
     data = _read(path)
     data.setdefault(section, {})[key] = value
     _write(path, data)
+    return value
 
 
 def format_review_runner(value) -> str:

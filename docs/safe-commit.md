@@ -43,7 +43,9 @@ its hooks and its configuration are already in place.
 own packaged instructions, the user's configuration, the unpushed commits
 and the publish text, runs a headless agent CLI with no tools, validates the
 result and records a clean one per commit. The push gate requires that
-record on every outgoing commit when the configuration says so.
+record on every outgoing commit according to `push.require_review` (`auto`
+runs the review automatically on push for unreviewed commits; `manual` refuses
+until `git-scan review` has passed; already-reviewed commits are skipped).
 
 - The agent runs one command and reads a verdict. It never holds the
   reviewer's result and there is no command that accepts one, so the only

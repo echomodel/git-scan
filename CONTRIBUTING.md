@@ -590,17 +590,20 @@ records a review. Rules:
   refused by the hook and then committed with `--no-verify` is unmarked,
   and the gate scans it. The acknowledgement record works the same way and
   is consumed at the same moment.
-- **Requirements only accumulate.** `review_required` is read per layer and
-  combined, never from the merged view (merging replaces values), so a
-  project layer can't lift a requirement the user layer sets. The one
-  exception is decided in the user layer, not the project's: a repository
-  the user names in `trusted_repos` may say `require_review: false`, and
-  then none is needed there. A trusted repository that says nothing still
-  needs the review.
+- **Requirements only accumulate.** `push_review_mode` (`off`, `manual`,
+  `auto`; legacy YAML `false`/`true` map to `off`/`manual`) is read per layer
+  and combined, never from the merged view (merging replaces values), so a
+  project layer can't lift a requirement the user layer sets. When both the
+  user and project layers require a review, the user layer's preference of
+  `auto` vs `manual` governs. The one exception is decided in the user layer,
+  not the project's: a repository the user names in `trusted_repos` may say
+  `require_review: off` (or `false`), and then none is needed there. A
+  trusted repository that says nothing still needs the review.
 - **Full protection by default, opt-out with `--commit-only`.** Plain
-  `hook install` enables both the push gate and `require_review`; `--commit-only`
-  installs commit hooks only, and `--pre-push` installs the push gate without
-  enabling `require_review`.
+  `hook install` enables both the push gate and `require_review: auto`
+  (unreviewed commits are reviewed automatically on `git push`; already-
+  reviewed commits are skipped); `--commit-only` installs commit hooks only,
+  and `--pre-push` installs the push gate without enabling `require_review`.
 
 ## No user config
 

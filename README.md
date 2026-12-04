@@ -34,9 +34,10 @@ You remove the token and `.env` secret — `git commit` passes. But your commit 
   their IAM backlog, and Jordan is rolling off Friday with no backfill confirmed.
 - Margin gets tight if this pushes into Q3.
 ```
-No secret, no SSN, no hardcoded client name — deterministic checks see nothing wrong. Before pushing, `git-scan review` runs an isolated, zero-tool AI reviewer over the unpushed commits (and any PR body via `--publish`):
+No secret, no SSN, no hardcoded client name — deterministic checks see nothing wrong. When you push, `git-scan` automatically runs an isolated, zero-tool AI privacy review over the unpushed commits (or run `git-scan review --publish pr-body.md` beforehand to review PR text too):
 ```text
-$ git-scan review
+$ git push origin HEAD
+git-scan: 1 unreviewed commit(s); running privacy review...
   [FAIL] Privacy review (public; 1 commit(s); 2 finding(s))
          a1b2c3d4e5f6:docs/example-update.md:2 [commentary] "the client's security team still hasn't cleared their IAM backlog, and Jordan is rolling off Friday" (sensitive-commentary: candid criticism of a customer team and internal staffing turnover)
          a1b2c3d4e5f6:docs/example-update.md:4 [confidential] "Margin gets tight if this pushes into Q3" (confidential-business: internal commercial/margin commentary)
@@ -96,16 +97,16 @@ Requires Python 3.11+ and git. For the AI privacy review, have the `claude` or `
 # 1. Install the CLI (or: uv tool install git+https://github.com/echomodel/git-scan.git)
 pipx install git+https://github.com/echomodel/git-scan.git
 
-# 2. Install hooks once per machine (commit scan + push gate + AI review)
+# 2. Install hooks once per machine (commit scan + push gate + auto AI review)
 git-scan hook install
 
-# 3. Work as usual — scan on commit, review before push
+# 3. Work as usual — scan on commit, auto-review on push
 git commit -m "Add feature"
-git-scan review --publish pr-body.md   # --publish is optional
-git push origin HEAD
+git push origin HEAD                     # runs AI privacy review automatically
+# (Or review PR text too beforehand: git-scan review --publish pr-body.md)
 ```
 
-Want commit-time scanning only (no push gate or AI review)? Run `git-scan hook install --commit-only`.
+Prefer to run `git-scan review` manually before pushing, or disable the AI review gate? Run `git-scan config require-review manual` or `git-scan config require-review off` (or install with `git-scan hook install --commit-only`).
 
 **Try it right now in a throwaway repo:**
 ```bash

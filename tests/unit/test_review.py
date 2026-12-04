@@ -135,6 +135,7 @@ def test_findings_are_printed_and_nothing_is_recorded(repo, monkeypatch):
 
 def test_the_push_gate_requires_the_review_and_the_review_satisfies_it(repo):
     assert _run("hook", "install", "--pre-push", "--require-review").exit_code == 0
+    assert _run("config", "require-review", "manual").exit_code == 0
     sha = _commit(repo, "a.txt")
     refused = _git(repo, "push", "-q", "origin", "main", check=False)
     assert refused.returncode != 0
@@ -144,6 +145,45 @@ def test_the_push_gate_requires_the_review_and_the_review_satisfies_it(repo):
     pushed = _git(repo, "push", "-q", "origin", "main", check=False)
     assert pushed.returncode == 0, pushed.stderr
     assert "review recorded" in pushed.stdout + pushed.stderr
+
+
+def test_auto_mode_reviews_automatically_on_push_and_skips_when_already_reviewed(repo, tmp_path, monkeypatch):
+    assert _run("hook", "install").exit_code == 0
+    assert _run("config", "require-review").output.strip() == "auto"
+
+    # Clean commit: git push runs the privacy review automatically and succeeds in one step
+    sha = _commit(repo, "a.txt")
+    pushed = _git(repo, "push", "-q", "origin", "main", check=False)
+    assert pushed.returncode == 0, pushed.stderr
+    assert "running privacy review" in pushed.stderr
+    assert "review recorded" in pushed.stdout + pushed.stderr
+    assert marks.marks_on(sha) == {"scanned", "reviewed"}
+    assert len(_prompts(tmp_path)) == 1
+
+    # Commit already reviewed explicitly: git push skips the reviewer (0 extra runner calls)
+    sha2 = _commit(repo, "b.txt")
+    assert _run("review").exit_code == 0
+    assert len(_prompts(tmp_path)) == 2
+    pushed2 = _git(repo, "push", "-q", "origin", "main", check=False)
+    assert pushed2.returncode == 0, pushed2.stderr
+    assert len(_prompts(tmp_path)) == 2
+
+    # Finding in auto mode: push is refused and nothing is recorded
+    monkeypatch.setenv("STUB_MODE", "finding")
+    sha3 = _commit(repo, "c.txt")
+    refused = _git(repo, "push", "-q", "origin", "main", check=False)
+    assert refused.returncode != 0
+    assert "Jane Doe" in refused.stderr
+    assert marks.marks_on(sha3) == {"scanned"}
+
+    # Deterministic failure skips the LLM completely
+    monkeypatch.delenv("STUB_MODE", raising=False)
+    before_prompts = len(_prompts(tmp_path))
+    _commit(repo, "leak.txt", "ghp_" + "a" * 36 + "\n", verify=False)
+    blocked = _git(repo, "push", "-q", "origin", "main", check=False)
+    assert blocked.returncode != 0
+    assert "leak.txt:1" in blocked.stderr
+    assert len(_prompts(tmp_path)) == before_prompts
 
 
 def test_reviewed_commits_are_skipped_on_a_rerun_and_a_new_commit_is_reviewed(repo, tmp_path):

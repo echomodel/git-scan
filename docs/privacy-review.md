@@ -1,6 +1,6 @@
 # The privacy review
 
-Regexes catch secret formats and the strings you listed. They cannot tell a colleague's name in a commit message from a word, candid criticism of a customer team from a technical note, internal staffing or margin commentary from documentation, or an employer from a vendor. `git-scan review` puts an isolated AI reviewer in front of every push for exactly those:
+Regexes catch secret formats and the strings you listed. They cannot tell a colleague's name in a commit message from a word, candid criticism of a customer team from a technical note, internal staffing or margin commentary from documentation, or an employer from a vendor. By default (`git-scan config require-review auto`), `git push` automatically runs an isolated AI privacy review for any unpushed commits not yet reviewed. You can also invoke `git-scan review` directly (for PR text, relaxed private-repo reviews, or commit ranges) — already-reviewed commits are skipped on push:
 
 ```bash
 git-scan review                        # the unpushed commits of this branch
@@ -10,6 +10,14 @@ git-scan review --publish comment.md   # text alone: a PR body edited after push
 git-scan review --relaxed              # a relaxed review, for an eligible private clone
 git-scan review show SHA               # saved findings for a flagged commit
 git-scan review ack SHA                # accept a flagged commit's findings when all are judgment calls
+```
+
+Control how `git push` handles reviews with one setting:
+
+```bash
+git-scan config require-review auto     # default: run review automatically on git push
+git-scan config require-review manual   # fail fast on git push until 'git-scan review' has passed
+git-scan config require-review off      # deterministic scan only (no AI review gate on push)
 ```
 
 ---

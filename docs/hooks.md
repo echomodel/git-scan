@@ -8,20 +8,28 @@ Install git-scan once per machine to protect every repository (including ones yo
 git-scan hook install
 ```
 
-By default, `git-scan hook install` writes all four hooks to `~/.config/git/hooks`, points git's global `core.hooksPath` there, and enables `config require-review on`:
+By default, `git-scan hook install` writes all four hooks to `~/.config/git/hooks`, points git's global `core.hooksPath` there, and sets `config require-review auto`:
 
 | Hook | What it does |
 |---|---|
 | `pre-commit` | Scans staged changes (added and removed lines) plus file, branch, and tag names |
 | `commit-msg` | Scans the commit message before git records it |
 | `post-commit` | Remembers clean commits so the push gate skips re-scanning them |
-| `pre-push` | Scans any unpushed commits not yet cleared, and refuses the push until `git-scan review` has passed |
+| `pre-push` | Scans any unpushed commits not yet cleared, and handles privacy review according to `config require-review` (`auto`, `manual`, or `off`) |
+
+### Push review modes (`git-scan config require-review`)
+
+| Mode | Behavior on `git push` |
+|---|---|
+| `auto` *(default)* | Automatically runs `git-scan review` (public mode) for any unreviewed commits, records clean ones, and proceeds; skips commits already reviewed (e.g. via `git-scan review --publish` or `--relaxed`) |
+| `manual` | Refuses the push until you have run `git-scan review` and it has passed |
+| `off` | Runs deterministic commit scanning only (no AI privacy review gate) |
 
 ### Install options & levels
 
 | Goal | Command |
 |---|---|
-| Full protection (commit hooks + push gate + AI review gate) — **default** | `git-scan hook install` |
+| Full protection (commit hooks + push gate + auto AI review) — **default** | `git-scan hook install` |
 | Commit-time scanning only (skip push gate & review requirement) | `git-scan hook install --commit-only` |
 | Push gate without requiring AI review | `git-scan hook install --pre-push` |
 | Single repository (`.git/hooks`) instead of global | `git-scan hook install --local` |

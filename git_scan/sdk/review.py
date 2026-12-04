@@ -331,9 +331,11 @@ def run_batch(argv: List[str], prompt: str, timeout: int) -> dict:
                 "or review with a stdin-capable runner (nothing recorded)"
             )
     cmd = list(argv) + [prompt] if uses_argv else argv
-    stdin_text = None if uses_argv else prompt
     try:
-        res = subprocess.run(cmd, input=stdin_text, capture_output=True, text=True, timeout=timeout)
+        if uses_argv:
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        else:
+            res = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise ReviewError(f"the reviewer did not answer within {timeout}s; nothing recorded. "
                           "Run again (reviewed commits are skipped), or raise the limit: "

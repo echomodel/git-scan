@@ -168,16 +168,27 @@ def test_require_marks_is_refused_with_the_migration_in_the_message(tmp_path):
     with pytest.raises(ConfigError) as e:
         load_config(str(_repo(tmp_path)))
     assert "require_marks is no longer supported" in str(e.value)
-    assert "require_review" in str(e.value) and "review record" in str(e.value)
+    assert "require_review" in str(e.value) and "git-scan review" in str(e.value)
 
 
 def test_review_requirement_accumulates_across_layers(tmp_path):
     repo = _repo(tmp_path)
     _user_file().write_text("patterns: []\npush:\n  require_review: true\n")
     (repo / "git-scan.yaml").write_text("push:\n  require_review: false\n")
-    assert load_config(str(repo)).review_required is True
+    cfg = load_config(str(repo))
+    assert cfg.review_required is True and cfg.push_review_mode == "manual"
+    _user_file().write_text("patterns: []\npush:\n  require_review: auto\n")
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: off\n")
+    cfg = load_config(str(repo))
+    assert cfg.review_required is True and cfg.push_review_mode == "auto"
+    # User preference (manual vs auto) wins when both layers require review
+    _user_file().write_text("patterns: []\npush:\n  require_review: manual\n")
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: auto\n")
+    assert load_config(str(repo)).push_review_mode == "manual"
     _user_file().write_text("patterns: []\n")
-    assert load_config(str(repo)).review_required is False
+    assert load_config(str(repo)).push_review_mode == "auto"
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: off\n")
+    assert load_config(str(repo)).review_required is False and load_config(str(repo)).push_review_mode == "off"
     _user_file().write_text("patterns: []\npush:\n  require_review: yes please\n")
-    with pytest.raises(ConfigError, match="require_review: must be true or false"):
+    with pytest.raises(ConfigError, match="require_review: must be auto, manual, or off"):
         load_config(str(repo))

@@ -110,6 +110,15 @@ def test_hook_install_defaults_to_push_gate_and_review_with_commit_only_opt_out(
     for name in ("pre-commit", "commit-msg", "post-commit", "pre-push"):
         assert hook_state(hooks / name) == "installed", name
     assert cfg_sdk.load_config(".").review_required is True
+    assert cfg_sdk.load_config(".").push_review_mode == "auto"
+
+    for val, expected in [("manual", "manual"), ("off", "off"), ("on", "auto"), ("auto", "auto")]:
+        res = _run("config", "require-review", val)
+        assert res.exit_code == 0, res.output
+        assert f"set to {expected}" in res.output
+        assert _run("config", "require-review").output.strip() == expected
+    bad_mode = _run("config", "require-review", "sometimes")
+    assert bad_mode.exit_code == 1 and "auto, manual, or off" in bad_mode.output
 
     hooks2 = tmp_path / "hooks2"
     r2 = _run("hook", "install", "--hooks-dir", str(hooks2), "--commit-only")
