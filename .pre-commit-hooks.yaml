@@ -2,7 +2,7 @@
 # In a repository's .pre-commit-config.yaml:
 #
 #   repos:
-#     - repo: https://github.com/echoark/git-scan
+#     - repo: https://github.com/echomodel/git-scan
 #       rev: v0.3.1
 #       hooks:
 #         - id: git-scan

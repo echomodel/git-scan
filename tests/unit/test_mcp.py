@@ -55,8 +55,8 @@ def test_hook_status_matches_cli_facts(tmp_path, monkeypatch):
 def test_scan_repo_scans_a_message_instead_of_the_staged_diff(tmp_path):
     repo = _repo(tmp_path)
     refused = asyncio.run(scan_repo(repo_path=str(repo), message="Revert " + "c" * 40 + "\n"))
-    patterns = next(c for c in refused["checks"] if c["name"] == "Patterns")
-    assert not refused["passed"] and patterns["findings"][0].startswith("commit message:1")
+    judgment = next(c for c in refused["checks"] if c["name"] == "Judgment")
+    assert not refused["passed"] and any(f.startswith("commit message:1") for f in judgment["findings"])
     assert asyncio.run(scan_repo(repo_path=str(repo), message="Revert cccccccccccc\n"))["passed"]
     both = asyncio.run(scan_repo(repo_path=str(repo), message="x", rev_range="HEAD~1..HEAD"))
     assert not both["passed"] and "choose one of" in both["error"]

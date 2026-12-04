@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from git_scan.sdk.config import load_config, ConfigError, write_missing_config_help
+from git_scan.sdk.config import (
+    load_config, ConfigError, write_missing_config_help, write_require_user_config,
+)
 from git_scan.sdk.scanner import run_scan
 
 
@@ -21,16 +23,23 @@ def _repo(tmp_path):
     return repo
 
 
-def test_missing_user_config_refuses_before_any_check(tmp_path):
+def test_missing_user_config_runs_oob_by_default_and_refuses_when_required(tmp_path):
     _user_file().unlink()
-    report = run_scan(str(_repo(tmp_path)))
+    repo = _repo(tmp_path)
+    oob = run_scan(str(repo))
+    assert not oob.failed and oob.refusal == []
+    assert any(c.name == "Personal patterns" and c.passed for c in oob.checks)
+
+    write_require_user_config(True)
+    report = run_scan(str(repo))
     assert report.failed and report.checks == []
     text = "\n".join(report.refusal)
     assert "no user config on this machine" in text and "Commit refused" in text
     assert "git-scan patterns add" in text and "git-scan patterns clear" in text
 
 
-def test_user_config_without_patterns_key_refuses(tmp_path):
+def test_user_config_without_patterns_key_refuses_when_required(tmp_path):
+    write_require_user_config(True)
     _user_file().write_text("thresholds:\n  cents_review: 100\n")
     report = run_scan(str(_repo(tmp_path)))
     assert report.failed and report.checks == []
@@ -99,7 +108,8 @@ def test_pattern_counts_and_sources(tmp_path):
     assert config.pattern_sources["me"] == "user"
     assert config.pattern_sources["github-pat"] == "built-in"
     assert config.pattern_counts["personal"] == 1
-    assert config.pattern_counts["built-in"] >= 15
+    assert config.pattern_counts["built-in"] >= 14
+    assert config.pattern_counts["judgment"] >= 4
 
 
 def test_match_specifics_ignore_case_and_notes_are_accepted(tmp_path):
@@ -119,9 +129,9 @@ def test_match_specifics_ignore_case_and_notes_are_accepted(tmp_path):
     assert [p["id"] for p in config.judgment_patterns if p["id"] in ("card", "me")] == ["card"]
     assert [p["id"] for p in config.scan_patterns if p["id"] in ("card", "me")] == ["me"]
     assert config.notes == ["a city is a finding only beside an address"]
-    derived_judgment = [p for p in config.judgment_patterns
-                        if config.pattern_sources[p["id"]] == "environment"]
-    assert config.pattern_counts["judgment"] == 1 + len(derived_judgment)
+    non_user_judgment = [p for p in config.judgment_patterns
+                         if config.pattern_sources[p["id"]] in ("environment", "built-in")]
+    assert config.pattern_counts["judgment"] == 1 + len(non_user_judgment)
     assert config.pattern_counts["personal"] == 1
 
 
@@ -158,16 +168,27 @@ def test_require_marks_is_refused_with_the_migration_in_the_message(tmp_path):
     with pytest.raises(ConfigError) as e:
         load_config(str(_repo(tmp_path)))
     assert "require_marks is no longer supported" in str(e.value)
-    assert "require_review" in str(e.value) and "review record" in str(e.value)
+    assert "require_review" in str(e.value) and "git-scan review" in str(e.value)
 
 
 def test_review_requirement_accumulates_across_layers(tmp_path):
     repo = _repo(tmp_path)
     _user_file().write_text("patterns: []\npush:\n  require_review: true\n")
     (repo / "git-scan.yaml").write_text("push:\n  require_review: false\n")
-    assert load_config(str(repo)).review_required is True
+    cfg = load_config(str(repo))
+    assert cfg.review_required is True and cfg.push_review_mode == "manual"
+    _user_file().write_text("patterns: []\npush:\n  require_review: auto\n")
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: off\n")
+    cfg = load_config(str(repo))
+    assert cfg.review_required is True and cfg.push_review_mode == "auto"
+    # User preference (manual vs auto) wins when both layers require review
+    _user_file().write_text("patterns: []\npush:\n  require_review: manual\n")
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: auto\n")
+    assert load_config(str(repo)).push_review_mode == "manual"
     _user_file().write_text("patterns: []\n")
-    assert load_config(str(repo)).review_required is False
+    assert load_config(str(repo)).push_review_mode == "auto"
+    (repo / "git-scan.yaml").write_text("push:\n  require_review: off\n")
+    assert load_config(str(repo)).review_required is False and load_config(str(repo)).push_review_mode == "off"
     _user_file().write_text("patterns: []\npush:\n  require_review: yes please\n")
-    with pytest.raises(ConfigError, match="require_review: must be true or false"):
+    with pytest.raises(ConfigError, match="require_review: must be auto, manual, or off"):
         load_config(str(repo))

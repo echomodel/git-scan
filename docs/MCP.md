@@ -12,7 +12,7 @@ user, and reads that user's configuration.
 The server needs the `mcp` extra:
 
 ```bash
-pipx install "git-scan[mcp] @ git+https://github.com/echoark/git-scan.git@v0.7.0"
+pipx install "git-scan[mcp] @ git+https://github.com/echomodel/git-scan.git@v0.7.0"
 ```
 
 This installs `git-scan` (the CLI) and `git-scan-mcp` (the server). An
@@ -53,8 +53,8 @@ author and committer emails, in one pass, with findings starting
 
 States in `hook_status` are `installed`, `outdated`, `other`, or `absent`,
 decided by exact match against the scripts git-scan has shipped; the
-content of an `other` hook is never inspected. See the README's
-[Hook installation](../README.md#hook-installation) for what each state
+content of an `other` hook is never inspected. See
+[Hook installation](hooks.md#hook-installation) for what each state
 means.
 
 ## Notes for agents

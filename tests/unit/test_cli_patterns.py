@@ -74,8 +74,10 @@ def test_remove_unknown_suggests_close_match(tmp_path, monkeypatch):
 
 
 def test_clear_writes_empty_list_and_scan_passes(tmp_path, monkeypatch):
+    from git_scan.sdk.config import write_require_user_config
     repo = _repo(tmp_path, monkeypatch)
     _user_file().unlink()
+    write_require_user_config(True)
     assert _run("run", str(repo)).exit_code == 1
     assert _run("patterns", "clear").exit_code == 0
     assert yaml.safe_load(_user_file().read_text()) == {"patterns": []}

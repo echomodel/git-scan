@@ -17,24 +17,34 @@ def _init_repo(tmp_path):
     return repo
 
 
-def test_large_amount_detected(tmp_path):
+def test_large_amount_warns_by_default_and_blocks_when_configured(tmp_path):
     repo = _init_repo(tmp_path)
     (repo / "data.txt").write_text(f"Total: ${TEST_LARGE:,.2f}")
     subprocess.run(["git", "-C", str(repo), "add", "data.txt"], check=True)
 
     report = run_scan(str(repo), only_step="amounts")
     large = next(c for c in report.checks if c.name.startswith("Large amounts"))
-    assert not large.passed
+    assert large.passed and large.findings
+
+    (repo / "git-scan.yaml").write_text("thresholds:\n  match: block\n")
+    report_block = run_scan(str(repo), only_step="amounts")
+    large_block = next(c for c in report_block.checks if c.name.startswith("Large amounts"))
+    assert not large_block.passed
 
 
-def test_amount_with_cents_detected(tmp_path):
+def test_amount_with_cents_warns_by_default_and_blocks_when_configured(tmp_path):
     repo = _init_repo(tmp_path)
     (repo / "payroll.txt").write_text(f"Net pay: ${TEST_CENTS:,.2f}")
     subprocess.run(["git", "-C", str(repo), "add", "payroll.txt"], check=True)
 
     report = run_scan(str(repo), only_step="amounts")
     cents = next(c for c in report.checks if "cents" in c.name.lower())
-    assert not cents.passed
+    assert cents.passed and cents.findings
+
+    (repo / "git-scan.yaml").write_text("thresholds:\n  match: block\n")
+    report_block = run_scan(str(repo), only_step="amounts")
+    cents_block = next(c for c in report_block.checks if "cents" in c.name.lower())
+    assert not cents_block.passed
 
 
 def test_irs_amounts_acceptable():

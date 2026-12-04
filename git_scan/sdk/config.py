@@ -55,6 +55,25 @@ MERGE_KEYS = ["id", "name"]
 TOP_LEVEL_KEYS = {"entropy", "thresholds", "patterns", "allowed_emails", "identity", "push",
                   "notes", "review", "trusted_repos"}
 REVIEW_KEYS = {"runner", "model", "timeout", "batch_bytes", "public_prospective"}
+PUSH_REVIEW_MODES = ("off", "manual", "auto")
+
+
+def normalize_push_review(value) -> Optional[str]:
+    """Normalize ``push.require_review`` into ``'off'``, ``'manual'``, or ``'auto'``.
+
+    Legacy boolean values remain supported: ``False`` maps to ``'off'`` and
+    ``True`` maps to ``'manual'`` (preserving the previous fail-fast behavior
+    of existing config files). Returns ``None`` when unset or unrecognized.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "manual" if value else "off"
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in PUSH_REVIEW_MODES:
+            return low
+    return None
 PATTERN_FIELDS = {"id", "pattern", "category", "specifics", "word_boundary",
                   "not_followed_by", "exclude_files", "ignore_case", "match", "relaxed"}
 # A group override: a ``patterns`` item that names a group of entries instead
@@ -135,7 +154,8 @@ def entry_match(entry: dict, relaxed: bool = False) -> str:
 
 
 THRESHOLD_KEYS = {"large_amount", "suspicious_nonround", "suspicious_any",
-                  "cents_review"}
+                  "cents_review", "match"}
+AMOUNT_MATCHES = ("block", "warn", "ignore")
 ENTROPY_KEYS = {"enabled", "threshold", "min_len", "exclusions"}
 EXCLUSION_FIELDS = {"id", "file_glob", "content_pattern", "disabled"}
 
@@ -168,6 +188,32 @@ def write_missing_config_help(text: str) -> Path:
     path = missing_config_help_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text.strip() + "\n")
+    write_require_user_config(True)
+    return path
+
+
+def require_user_config_path() -> Path:
+    """Sentinel beside the user layer: refuse scans/reviews when user patterns are missing."""
+    return user_config_path().parent / "require-user-config"
+
+
+def require_user_config_enabled() -> bool:
+    """Whether a missing user config must refuse scans and reviews.
+
+    Off by default so git-scan works out of the box with built-in and
+    environment checks. Turned on by ``git-scan hook install --require-user-config``
+    (or ``--missing-config-help``).
+    """
+    return require_user_config_path().is_file() or missing_config_help_path().is_file()
+
+
+def write_require_user_config(enabled: bool = True) -> Path:
+    path = require_user_config_path()
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("1\n")
+    elif path.is_file():
+        path.unlink()
     return path
 
 
@@ -287,6 +333,9 @@ def validate_layer(data, path) -> None:
         for k, v in thresholds.items():
             if k not in THRESHOLD_KEYS:
                 errors.append(f"thresholds.{k}: unknown (known: {', '.join(sorted(THRESHOLD_KEYS))})")
+            elif k == "match":
+                if v not in AMOUNT_MATCHES:
+                    errors.append(f"thresholds.match: must be one of {', '.join(AMOUNT_MATCHES)}")
             elif not isinstance(v, (int, float)) or isinstance(v, bool):
                 errors.append(f"thresholds.{k}: must be a number")
 
@@ -348,17 +397,17 @@ def validate_layer(data, path) -> None:
 
     push = data.get("push", {})
     if not isinstance(push, dict):
-        errors.append("push: must be a mapping (require_review: true)")
+        errors.append("push: must be a mapping (require_review: auto | manual | off)")
     else:
         for f in push:
             if f == "require_marks":
                 errors.append("push.require_marks is no longer supported: set "
-                              "push.require_review: true (git-scan config require-review on) "
-                              "and record each review with 'git-scan review record'")
+                              "push.require_review: auto (git-scan config require-review auto) "
+                              "and record each review with 'git-scan review'")
             elif f != "require_review":
                 errors.append(f"push: unknown field '{f}' (known: require_review)")
-        if "require_review" in push and not isinstance(push["require_review"], bool):
-            errors.append("push.require_review: must be true or false")
+        if "require_review" in push and normalize_push_review(push["require_review"]) is None:
+            errors.append("push.require_review: must be auto, manual, or off (true/false also accepted)")
 
     review = data.get("review", {})
     if not isinstance(review, dict):
@@ -490,6 +539,7 @@ class MergedConfig:
     @property
     def thresholds(self) -> dict:
         defaults = {
+            "match": "warn",
             "large_amount": 300000,
             "suspicious_nonround": 10000,
             "suspicious_any": 100000,
@@ -526,20 +576,34 @@ class MergedConfig:
         return dict(self.raw.get("review") or {})
 
     @property
-    def review_required(self) -> bool:
-        """Whether a push needs a recorded review, from every layer combined.
+    def push_review_mode(self) -> str:
+        """How a push handles privacy review: ``off``, ``manual``, or ``auto``.
 
         Read per layer rather than from the merged view: a layer can require
-        the review, never lift a requirement another layer set. The one
-        exception is a repository the user layer names in ``trusted_repos``:
-        its own git-scan.yaml may say ``require_review: false``, and then no
-        review is needed there.
+        the review (``manual`` or ``auto``), never lift a requirement another
+        layer set. The one exception is a repository the user layer names in
+        ``trusted_repos``: its own git-scan.yaml may say ``require_review: off``
+        (or ``false``), and then no review is needed there.
+
+        When both the user layer and another layer require a review, the user
+        layer's choice of ``auto`` vs ``manual`` governs.
         """
         project_push = (self.layers.get("project") or {}).get("push") or {}
-        if self.trusted_repo and project_push.get("require_review") is False:
-            return False
-        return any(bool(((layer or {}).get("push") or {}).get("require_review"))
-                   for layer in self.layers.values())
+        if self.trusted_repo and normalize_push_review(project_push.get("require_review")) == "off":
+            return "off"
+        user_mode = normalize_push_review(((self.layers.get("user") or {}).get("push") or {}).get("require_review"))
+        if user_mode in ("manual", "auto"):
+            return user_mode
+        for name in ("project", "built-in"):
+            mode = normalize_push_review(((self.layers.get(name) or {}).get("push") or {}).get("require_review"))
+            if mode in ("manual", "auto"):
+                return mode
+        return "off"
+
+    @property
+    def review_required(self) -> bool:
+        """Whether a push needs a clean privacy review (``manual`` or ``auto``)."""
+        return self.push_review_mode != "off"
 
 
 def _catalog_texts(layers: dict) -> list:

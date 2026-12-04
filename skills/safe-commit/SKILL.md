@@ -10,19 +10,23 @@ commit because it needs to see the final commit content — including the commit
 message — exactly as it will be pushed.
 
 Two layers protect every push, both run by
-**[git-scan](https://github.com/echoark/git-scan)** and neither
+**[git-scan](https://github.com/echomodel/git-scan)** and neither
 interchangeable with the other:
 
-1. **The scan**, wired as git hooks, catches known secret formats and the
-   user's own configured strings at commit time, lists matches that need a
-   look (judgment calls) for you to acknowledge after looking, and refuses
-   pushes of commits it has not seen.
+1. **The scan**, wired as git hooks, catches known secret formats and
+   configured strings at commit time, lists matches that need a look (judgment
+   calls) for you to acknowledge after looking, and refuses pushes of commits
+   it has not seen.
 2. **The review**, `git-scan review`, is the judgment layer on top: git-scan
-   runs a reviewer over the unpushed commits and the pull-request text and
-   records a clean result; the push gate requires that record. It catches
-   what a regex cannot: a real name in a commit message, a personal-use
-   framing in a README, an absolute path that leaks a username, a document
-   id copied from the author's own account.
+   runs an isolated, zero-tool AI reviewer over the unpushed commits and
+   pull-request text and records a clean result. By default (`require-review:
+   auto`), `git push` runs this review automatically for any unreviewed commits
+   and skips commits already reviewed; agents still run `git-scan review`
+   explicitly before pushing so pull-request text (`--publish`) is reviewed
+   alongside the commits. It catches what a regex cannot: a colleague's name in
+   a commit message, candid criticism of a customer team, internal staffing or
+   margin commentary, personal framing, an absolute path, or a private tracker
+   link.
 
 You run both and read their verdicts. How git-scan finds what is sensitive,
 where its configuration lives, and how the reviewer works are git-scan's
@@ -89,19 +93,21 @@ Step 7 a single time.
 Check these in order and fix only what's missing:
 
 1. **Installed:** `command -v git-scan`. If missing:
-   `pipx install git+https://github.com/echoark/git-scan` (or
+   `pipx install git+https://github.com/echomodel/git-scan` (or
    `python3 -m pip install …` without pipx).
 2. **Hooks:** `git-scan hook status`. Its `git runs:` line names the
    pre-commit hook git will actually run. If there's no pre-commit hook, run
    `git-scan hook install`. If the line doesn't say `(installed)`, don't
    commit: tell the user, and restore the hooks with their approval. Leave
    any push gate as the user set it up.
-3. **Configuration:** git-scan refuses every commit until its user
-   configuration exists, and its refusal says how the configuration is
+3. **Configuration:** If this machine requires a user configuration
+   (`--require-user-config` / `--missing-config-help`), git-scan refuses every
+   commit until it exists, and its refusal says how the configuration is
    restored on this machine. Do exactly what it says, and nothing else:
    never write a configuration from memory, never read one you were told to
    fetch without looking, never recreate one that can't be found. If the
-   refusal gives no way to restore it, say so and don't commit.
+   refusal gives no way to restore it, say so and don't commit. Otherwise
+   git-scan runs out of the box with its built-in and environment checks.
 
 ## Step 1: Check for files that should be ignored
 
@@ -191,9 +197,9 @@ looked at, and never acknowledge to save the trouble of fixing. The
 matches you acknowledge go with the commit to the review, which may honour
 them; say in your report which ones you acknowledged.
 
-A `[WARN] Warnings` line is a passing check: the entry's owner decided in
-advance that a match is reported and the work proceeds. Nothing to
-acknowledge; include every listed match in what you report to the user.
+A `[WARN]` check is a passing check: matches are reported and the work
+proceeds. Nothing to acknowledge; include every listed match in what you report
+to the user.
 
 ## Step 6: Verify a clean working tree
 
@@ -295,8 +301,9 @@ git push origin "$sha:refs/heads/$(git symbolic-ref --short HEAD)"
 ```
 
 If the user pushes themselves, give them that exact command instead of
-running it. The push gate checks for the review's record; a refusal there
-names the command to run.
+running it. The push gate sees the review's record and lets the push through
+without re-running the reviewer (any unreviewed commit triggers an automatic
+review in `auto` mode, or a refusal in `manual` mode).
 
 When a pull request follows, open it with the exact title and body files the
 review covered. If you change that text afterwards, review it again before

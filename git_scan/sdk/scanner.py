@@ -8,7 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from .config import load_config, ConfigError, read_missing_config_help, user_config_path
+from .config import (
+    load_config, ConfigError, read_missing_config_help, require_user_config_enabled,
+    user_config_path,
+)
 from .sources import collect, ScanInput, RevisionError
 from .utils import CheckResult
 from .steps import run_all_steps, get_step_names
@@ -70,7 +73,10 @@ def _check_git_repo(repo_path: str) -> CheckResult:
 
 
 def _check_personal_patterns(config) -> CheckResult:
-    """Reached only when the user layer defines ``patterns`` (even empty)."""
+    """Report personal pattern configuration state."""
+    if not config.user_patterns_defined:
+        return CheckResult("Personal patterns", True,
+                           info="none configured (built-in and environment checks active)")
     return CheckResult("Personal patterns", True,
                        info=f"{config.pattern_counts['personal']} configured")
 
@@ -201,7 +207,7 @@ def run_scan(
     config.relaxed = report.relaxed is not None
 
     if only_step is None:
-        if not config.user_patterns_defined:
+        if not config.user_patterns_defined and require_user_config_enabled():
             report.checks = []
             report.refusal = _not_configured_refusal(config)
             return report

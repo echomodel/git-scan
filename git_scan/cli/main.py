@@ -15,7 +15,9 @@ from git_scan.sdk import marks
 from git_scan.sdk import review as review_sdk
 from git_scan.sdk import relaxed as relaxed_sdk
 from git_scan.sdk import hosts as hosts_sdk
-from git_scan.sdk.config import load_config, ConfigError, write_missing_config_help
+from git_scan.sdk.config import (
+    load_config, ConfigError, write_missing_config_help, write_require_user_config,
+)
 
 
 @click.group(invoke_without_command=True)
@@ -52,7 +54,7 @@ def _echo_checks(report, verbose=False, hide_skipped=False, failed_only=False, e
             continue
         if check.passed and failed_only:
             continue
-        warned = check.passed and check.name == "Warnings" and check.findings
+        warned = check.passed and bool(check.findings)
         if warned:
             status, style = "WARN", "yellow"
         elif check.passed:
@@ -256,9 +258,11 @@ def review(ctx, relaxed_review, publish, rev_range, runner, timeout, quiet):
     does, your notes, each commit's message and patch, and any --publish text.
     It runs the configured headless agent CLI with no tools (the prompt is
     the reviewer's whole world), validates the JSON that comes back, and
-    records a clean batch as reviewed. With 'config require-review on', a
-    push needs that for every commit it sends. The reviewer's one-line
-    summary of each batch is printed with the model and the time it took.
+    records a clean batch as reviewed. With 'config require-review auto'
+    (the default), unreviewed commits are reviewed automatically on push;
+    with 'manual', a push is refused until 'git-scan review' has passed.
+    The reviewer's one-line summary of each batch is printed with the model
+    and the time it took.
 
     Every review is public unless --relaxed asks for a relaxed one, which
     is refused unless the clone is eligible ('git-scan relax') and the host
@@ -298,52 +302,59 @@ def review(ctx, relaxed_review, publish, rev_range, runner, timeout, quiet):
                                   progress=say)
     except (review_sdk.ReviewError, ConfigError, marks.MarkError) as e:
         _fail(e)
+    if not _echo_review_result(result):
+        sys.exit(1)
+
+
+def _echo_review_result(result, *, err: bool = False) -> bool:
+    """Print a ReviewResult (reports, notes, findings or pass line). Returns True if clean."""
     for line in result.reports:
-        click.echo(f"  reviewer: {line}")
+        click.echo(f"  reviewer: {line}", err=err)
     for w in result.warnings:
-        click.echo(f"  warning: {w}")
+        click.echo(f"  warning: {w}", err=err)
     for f in result.notes:
         note = f" ({f['note']})" if f.get("note") else ""
-        click.echo(f"  note: {f['location']} [{f['category']}] {f['value']}{note}")
+        click.echo(f"  note: {f['location']} [{f['category']}] {f['value']}{note}", err=err)
     for a in result.acknowledged:
         click.echo(f"  acknowledged: {a.get('location')} [{a.get('entry')}] {a.get('value')}"
-                   f" (ack honoured: {a.get('ack')})")
+                   f" (ack honoured: {a.get('ack')})", err=err)
     if result.findings:
         click.echo(click.style(f"  [FAIL] Privacy review ({result.mode}; {len(result.commits)} "
-                               f"commit(s); {len(result.findings)} finding(s))", fg="red"))
+                               f"commit(s); {len(result.findings)} finding(s))", fg="red"), err=err)
         for f in result.findings:
             note = f" ({f['note']})" if f.get("note") else ""
             click.echo(f"         {f['location']} [{f['category']}] "
-                       f"{f['value']}{note}")
+                       f"{f['value']}{note}", err=err)
         click.echo(click.style("FAILED: fix the publish text and review it again; nothing is recorded "
                                "for text" if result.text_only and not result.commits else
                                "FAILED: fix the content in those commits and review again; "
-                               "nothing was recorded for them", fg="red", bold=True))
+                               "nothing was recorded for them", fg="red", bold=True), err=err)
         if result.recorded:
             click.echo(f"Recorded as reviewed: {len(result.recorded)} commit(s) of those batches "
-                       "with no findings.")
+                       "with no findings.", err=err)
         if result.flagged:
             click.echo("The findings are saved per commit. See each commit's findings, and whether "
-                       "they can be")
-            click.echo("acknowledged, with:")
+                       "they can be", err=err)
+            click.echo("acknowledged, with:", err=err)
             for sha in result.flagged:
-                click.echo(f"  git-scan review show {sha[:12]}")
+                click.echo(f"  git-scan review show {sha[:12]}", err=err)
             click.echo("When all of a commit's findings are judgment calls and every one is fine, "
-                       "acknowledge them with:")
-            click.echo("  git-scan review ack <sha>")
-        sys.exit(1)
+                       "acknowledge them with:", err=err)
+            click.echo("  git-scan review ack <sha>", err=err)
+        return False
     n = len(result.commits)
     if result.text_only and not n:
         click.echo(click.style(f"PASSED: privacy review ({result.mode}, {result.runner}) clean for "
                                f"publish text only ({', '.join(result.text_only)}); no commit was "
-                               "reviewed and nothing was recorded", fg="green"))
-        return
+                               "reviewed and nothing was recorded", fg="green"), err=err)
+        return True
     skipped = f", {len(result.skipped)} already reviewed" if result.skipped else ""
     if n:
         click.echo(click.style(f"PASSED: privacy review ({result.mode}, {result.runner}) clean for "
-                               f"{n} commit(s){skipped}; recorded", fg="green"))
+                               f"{n} commit(s){skipped}; recorded", fg="green"), err=err)
     else:
-        click.echo(f"nothing new to review{skipped}")
+        click.echo(f"nothing new to review{skipped}", err=err)
+    return True
 
 
 def _echo_saved_findings(findings):
@@ -501,9 +512,13 @@ def push_check(remote, url):
 
     Every commit the remote doesn't have yet is scanned in one pass (its
     changes, message, author and committer), except commits a scan has
-    already cleared, which are skipped. With 'config
-    require-review on', every commit must also carry a clean privacy
-    review ('git-scan review').
+    already cleared, which are skipped. Privacy review on push is controlled
+    by 'config require-review':
+
+    \b
+      auto   -- run the privacy review automatically for unreviewed commits
+      manual -- refuse the push until 'git-scan review' has passed
+      off    -- deterministic scan only (no privacy review gate)
 
     This is what the pre-push hook runs; git passes REMOTE and URL and the
     refs being pushed on standard input. Run by hand, it checks the current
@@ -515,16 +530,40 @@ def push_check(remote, url):
     else:
         lines = stdin.read().splitlines()
     try:
-        require_review = load_config(".").review_required
+        review_mode = load_config(".").push_review_mode
     except ConfigError as e:
         _fail(e)
-    result = push_scan(lines, remote=remote, require_review=require_review)
+    result = push_scan(lines, remote=remote, require_review=(review_mode != "off"))
     if result.scan is not None and result.scan.refusal:
         click.echo("\n".join(result.scan.refusal), err=True)
         sys.exit(1)
     if result.scan is not None and result.scan.failed:
         _echo_checks(result.scan, failed_only=True, err=True)
         click.echo(err=True)
+        click.echo(marks.format_push_result(result), err=True)
+        sys.exit(1)
+    if result.private_refs:
+        click.echo(marks.format_push_result(result), err=True)
+        sys.exit(1)
+    if result.unreviewed and review_mode == "auto":
+        say = lambda m: click.echo(f"git-scan review: {m}", err=True)
+        click.echo(
+            f"git-scan: {len(result.unreviewed)} unreviewed commit(s); running privacy review...",
+            err=True,
+        )
+        try:
+            review_res = review_sdk.review(".", commits=result.unreviewed, progress=say)
+        except (review_sdk.ReviewError, ConfigError, marks.MarkError) as e:
+            _fail(e)
+        if not _echo_review_result(review_res, err=True):
+            if relaxed_sdk.eligible_url("."):
+                click.echo(
+                    "This repository is eligible for a relaxed review; if these are expected "
+                    "for a private repository, run: git-scan review --relaxed",
+                    err=True,
+                )
+            sys.exit(1)
+        result.unreviewed = []
     click.echo(marks.format_push_result(result), err=not result.ok)
     if not result.ok:
         sys.exit(1)
@@ -1044,13 +1083,17 @@ def config():
 
 @config.command("path")
 def config_path():
-    """Show each config layer's file and whether it exists."""
+    """Show each config layer's file, whether it exists, and the resolved review runner."""
     for row in up.layer_status():
         mark = "present" if row["exists"] else "absent"
         click.echo(f"  {row['layer']:<11} {row['path']}  ({mark})")
         if row["layer"] == "built-in":
             click.echo("  environment derived from this machine: git author name and email, "
                        "login name, home directory, .env  (not a file)")
+    try:
+        click.echo(f"  runner      {review_sdk.runner_status('.')}")
+    except ConfigError:
+        pass
 
 
 @config.command("migrate")
@@ -1101,14 +1144,39 @@ def _setting_command(name: str):
                 click.echo("unset" if current is None else current)
             return
         try:
-            up.set_setting(name, value, project=project)
+            saved = up.set_setting(name, value, project=project)
         except (up.PatternError, up.ConfigError) as e:
             _fail(e)
-        click.echo(f"{name} set to {value}")
+        shown = ("on" if saved else "off") if typ is bool else saved
+        click.echo(f"{name} set to {shown}")
+
+
+@config.command("review-runner")
+@click.argument("name", required=False)
+@click.option("--path", "command_path", default=None, metavar="PATH",
+              help="Explicit binary path for a known preset (claude or agy).")
+@click.option("--project", is_flag=True, help="Write the repo's git-scan.yaml instead of yours.")
+def config_review_runner(name, command_path, project):
+    """The headless agent CLI that runs the privacy review: claude, agy, or a command.
+
+    No value shows the current one. Pass --path to point a known preset
+    (claude or agy) at a binary not on PATH or under another name.
+    """
+    if name is None:
+        if command_path is not None:
+            _fail(click.UsageError("--path requires a runner preset name (claude or agy)"))
+        click.echo(up.format_review_runner(up.get_setting("review-runner")))
+        return
+    try:
+        shown = up.set_review_runner(name, path=command_path, project=project)
+    except (up.PatternError, up.ConfigError) as e:
+        _fail(e)
+    click.echo(f"review-runner set to {shown}")
 
 
 for _name in up.SETTINGS:
-    _setting_command(_name)
+    if _name != "review-runner":
+        _setting_command(_name)
 
 
 # --- hook -------------------------------------------------------------------
@@ -1128,47 +1196,55 @@ _DIR = click.option("--hooks-dir", default=None,
 @_LOCAL
 @_DIR
 @click.option("--force", is_flag=True, help="Replace hooks that are not git-scan scripts.")
+@click.option("--commit-only", "commit_only", is_flag=True,
+              help="Install only pre-commit and commit-msg (skip the push gate and review requirement).")
 @click.option("--pre-push", "pre_push", is_flag=True,
-              help="Also refuse pushes of commits that were not scanned (the push gate).")
+              help="Install the push gate without turning on require-review (already on by default).")
 @click.option("--require-review", "require_review", is_flag=True,
-              help="With --pre-push: also refuse a push until a privacy review is recorded.")
+              help="Require a recorded privacy review before every push (on by default).")
+@click.option("--require-user-config", "require_user_config", is_flag=True,
+              help="Refuse commits and reviews until ~/.config/git-scan/git-scan.yaml defines personal patterns.")
 @click.option("--missing-config-help", "missing_config_help", default=None, metavar="TEXT",
               help="Shown instead of setup instructions when a commit is refused "
-                   "because the user config is missing.")
-def hook_install(local, hooks_dir, force, pre_push, require_review, missing_config_help):
-    """Install the pre-commit and commit-msg hooks.
+                   "because the user config is missing (implies --require-user-config).")
+def hook_install(local, hooks_dir, force, commit_only, pre_push, require_review,
+                 require_user_config, missing_config_help):
+    """Install the git-scan hooks (pre-commit, commit-msg, post-commit, pre-push).
 
-    pre-commit scans each staged change; commit-msg scans each commit
-    message. An earlier git-scan script is upgraded. Anything else already
-    there is left alone unless --force: another tool's commit-msg hook is
-    kept and the rest installed (commit messages are then not scanned);
-    any other hook in the way stops the install.
+    By default installs both the commit hooks and the push gate and enables
+    'config require-review auto', so every commit is scanned and unreviewed
+    commits are reviewed automatically on push. Pass --commit-only for
+    commit-time scanning only.
 
-    \b
-    --pre-push adds the push gate: a pre-push hook that scans every commit
-    being pushed (skipping ones the hooks already cleared; a post-commit
-    hook remembers each commit whose scan passed) and refuses the push on findings.
-    --require-review makes it also refuse a push until 'git-scan review' has
-    passed for the unpushed commits.
+    An earlier git-scan script is upgraded. Anything else already there is
+    left alone unless --force: another tool's commit-msg hook is kept and
+    the rest installed (commit messages are then not scanned); any other
+    hook in the way stops the install.
     """
-    if require_review and not pre_push:
-        _fail(click.UsageError("--require-review needs --pre-push"))
+    if commit_only and (pre_push or require_review):
+        _fail(click.UsageError("--commit-only cannot be combined with --pre-push or --require-review"))
+    install_push = not commit_only
+    enable_review = not commit_only and (require_review or not pre_push)
     try:
-        click.echo(install_hook(hooks_dir, force=force, local=local, pre_push=pre_push))
+        click.echo(install_hook(hooks_dir, force=force, local=local, pre_push=install_push))
         if missing_config_help:
             click.echo(f"missing-config help: {write_missing_config_help(missing_config_help)}")
-        if require_review:
-            up.set_setting("require-review", True)
-            click.echo("push requires: a scan of every commit, and a clean privacy review")
+        elif require_user_config:
+            write_require_user_config(True)
+            click.echo("strict user config: commits and reviews require personal patterns to be configured")
+        if enable_review:
+            up.set_setting("require-review", "auto")
+            click.echo("push requires: a scan of every commit, and privacy review on push (auto)")
     except (HookError, up.PatternError, up.ConfigError) as e:
         _fail(e)
-    if pre_push:
+    if install_push:
         click.echo("\n".join([
             "",
             "Every push now scans the commits it sends, skipping ones the hooks",
             "already cleared (committing through the hooks does that).",
-        ] + (["A push is also refused until 'git-scan review' has passed for its commits."]
-             if require_review else [])))
+        ] + (["Unreviewed commits are reviewed automatically on push "
+              "(change with: git-scan config require-review manual|off)."]
+             if enable_review else [])))
 
 
 @hook.command("uninstall")

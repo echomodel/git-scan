@@ -8,7 +8,7 @@ folder holds only what an agent uses at runtime.
 
 | Part | Owner | Role |
 |---|---|---|
-| git-scan | echoark/git-scan | The scan (hooks), judgment matches to acknowledge, the privacy review it runs itself, and the push gate that requires both |
+| git-scan | echomodel/git-scan | The scan (hooks), judgment matches to acknowledge, the privacy review it runs itself, and the push gate that requires both |
 | git-scan user config | the user's own storage; the user's setup says where | Patterns (scanned and judgment-only, each with its note), notes, allowed emails, identity rules, the review requirement, the reviewer runner |
 | safe-commit | `SKILL.md` | The process: scanner setup, staging, commit, review, push |
 
@@ -28,11 +28,14 @@ never in this public skill.
 The setup section runs before anything else and changes nothing when git-scan,
 its hooks and its configuration are already in place.
 
-- **Without a configuration, git-scan refuses every commit.** Its refusal
-  text is replaced at install time with whatever the user's environment
-  needs (`git-scan hook install --missing-config-help`). That text, not this
-  skill, says how the configuration is restored; the skill says to follow it
-  exactly and never to improvise one.
+- **When strict user config is enabled (`--require-user-config` or
+  `--missing-config-help`), git-scan refuses every commit without a user
+  configuration.** Its refusal text can be replaced at install time with
+  whatever the user's environment needs (`git-scan hook install
+  --missing-config-help`). That text, not this skill, says how the
+  configuration is restored; the skill says to follow it exactly and never to
+  improvise one. Without that opt-in, git-scan runs out of the box using its
+  built-in and environment checks.
 
 ## The review and the push gate
 
@@ -40,7 +43,9 @@ its hooks and its configuration are already in place.
 own packaged instructions, the user's configuration, the unpushed commits
 and the publish text, runs a headless agent CLI with no tools, validates the
 result and records a clean one per commit. The push gate requires that
-record on every outgoing commit when the configuration says so.
+record on every outgoing commit according to `push.require_review` (`auto`
+runs the review automatically on push for unreviewed commits; `manual` refuses
+until `git-scan review` has passed; already-reviewed commits are skipped).
 
 - The agent runs one command and reads a verdict. It never holds the
   reviewer's result and there is no command that accepts one, so the only
