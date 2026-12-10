@@ -121,7 +121,7 @@ Every entry sets `match` (`block`, `judgment`, `warn`, or `ignore`), applied con
 
 ### Built-in defaults
 
-- **Hard `block`:** GitHub, Google, AWS, OpenAI, and Slack tokens; RSA/OpenSSH private keys; generic multi-group API keys; home-directory paths (`relaxed: warn`); and review-only `credentials`, `financial`, `account-ids`, `trackers` (`relaxed: warn`), `history` (`relaxed: ignore`).
+- **Hard `block`:** GitHub, Google, AWS, OpenAI, and Slack tokens; RSA/OpenSSH private keys; generic multi-group API keys; home-directory paths (`relaxed: warn`); and review-only `credentials`, `financial`, `account-ids` (`relaxed: judgment`), `trackers` (`relaxed: warn`), `history` (`relaxed: ignore`).
 - **`judgment`:** UUIDs (`uuid-dashed`, `uuid-compact`, `uuid-underscore`), 40-character hex (`hex-40`), and review-only `people` (`relaxed: warn`), `personal-framing` (`relaxed: ignore`), `confidential-business` (`relaxed: ignore`), and `sensitive-commentary` (`relaxed: ignore`).
 - **Dollar amounts (`thresholds.match`):** `warn` by default (reported in yellow, does not block). Set `thresholds.match: block` in your user or project config for personal-finance repositories where dollar amounts should hard-block.
 
