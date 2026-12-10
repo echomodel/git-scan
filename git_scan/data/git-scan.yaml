@@ -149,6 +149,7 @@ patterns:
   - id: account-ids
     category: account
     specifics: an identifier of a specific account at a cloud or online service
+    relaxed: judgment
   - id: people
     category: people
     specifics: another person's name, email address or handle

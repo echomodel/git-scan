@@ -559,7 +559,7 @@ def test_a_relaxed_ignore_entry_is_not_sent_to_the_reviewer(repo, tmp_path, gh, 
     assert r.exit_code == 1 and "reviewed" not in marks.marks_on(sha)
 
 
-@pytest.mark.parametrize("entry", ["credentials", "financial", "account-ids", "github-pat"])
+@pytest.mark.parametrize("entry", ["credentials", "financial", "github-pat"])
 def test_block_entries_block_in_a_relaxed_review_too(repo, gh, monkeypatch, entry):
     sha = _commit(repo, "a.txt")
     _relaxed(repo, gh)
@@ -567,6 +567,19 @@ def test_block_entries_block_in_a_relaxed_review_too(repo, gh, monkeypatch, entr
     _relaxed_stub(monkeypatch, "secrets", value=value, entry=entry)
     r = _run("review", "--relaxed")
     assert r.exit_code == 1 and "[FAIL]" in r.output and "reviewed" not in marks.marks_on(sha)
+
+
+def test_account_ids_blocks_in_public_and_is_judgment_in_relaxed(repo, gh, monkeypatch):
+    sha = _commit(repo, "a.txt")
+    _relaxed(repo, gh)
+    _relaxed_stub(monkeypatch, "secrets", value="proj-internal-123", entry="account-ids")
+    r_pub = _run("review")
+    assert r_pub.exit_code == 1 and "reviewed" not in marks.marks_on(sha)
+    assert _run("review", "ack", sha).exit_code == 1
+    r_rel = _run("review", "--relaxed")
+    assert r_rel.exit_code == 1 and "[FAIL]" in r_rel.output and "reviewed" not in marks.marks_on(sha)
+    r_ack = _run("review", "ack", sha)
+    assert r_ack.exit_code == 0 and "reviewed" in marks.marks_on(sha)
 
 
 # --- the reviewer is bound to the entry: its match decides, never the label ----------

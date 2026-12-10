@@ -350,7 +350,7 @@ pattern section; keep the three identical.
 | `user-home-path` | `(/Users/\|/home/\|C:\\Users\\)[^/\\\s]+[/\\]` | a user's home-directory path | block | warn |
 | `credentials` | | a credential written out in plain language, not in a token format | block | block |
 | `financial` | | the owner's financial facts in words: a balance, a card or routing number | block | block |
-| `account-ids` | | an identifier of a specific account at a cloud or online service | block | block |
+| `account-ids` | | an identifier of a specific account at a cloud or online service | block | judgment |
 | `people` | | another person's name, email address or handle | judgment | warn |
 | `trackers` | | a key or link to a private tracker, wiki or workspace | block | warn |
 | `personal-framing` | | a description of the author's own setup, chores or personal use | judgment | ignore |
