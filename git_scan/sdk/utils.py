@@ -14,7 +14,13 @@ class CheckResult:
     skipped: bool = False
     error: Optional[str] = None
     info: Optional[str] = None
-    data: List[dict] = field(default_factory=list)   # structured detail, for callers that need it
+    data: List[dict] = field(default_factory=list)   # every match on a content line of a failing check (match_data)
+
+
+def match_data(line, text: str, entry: Optional[str] = None) -> dict:
+    """One match for ``CheckResult.data``: the entry that names it, if any,
+    the file, the side of the change, the line and the matched text."""
+    return {"entry": entry, "path": line.file, "side": line.kind, "line": line.line, "text": text}
 
 
 def run_cmd(cmd: str, cwd: str, timeout: int = 300) -> Tuple[int, str, str]:

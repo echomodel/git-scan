@@ -21,7 +21,7 @@ import fnmatch
 import re
 from typing import List
 
-from ..utils import CheckResult
+from ..utils import CheckResult, match_data
 from ..marks import ack_applies
 
 
@@ -135,14 +135,8 @@ def _matches(compiled: List[Compiled], scan_input) -> list:
                 continue
             m = entry.search(ln.text)
             if m and not _is_known_false_positive(ln.file, entry, ln.text):
-                found.append((ln, entry, m.group(0)[:40]))
+                found.append((ln, entry, m.group(0)))
     return found
-
-
-def match_record(ln, entry: Compiled, value: str) -> dict:
-    """One judgment match as ``git-scan ack`` records it: the entry, the
-    file, the side of the change, the line and the matched text."""
-    return {"entry": entry.id, "path": ln.file, "side": ln.kind, "line": ln.line, "text": value}
 
 
 def _judgment_check(repo_path: str, config, scan_input, acknowledged: bool) -> List[CheckResult]:
@@ -166,7 +160,7 @@ def _judgment_check(repo_path: str, config, scan_input, acknowledged: bool) -> L
     if acked:
         return [CheckResult("Judgment", True, [],
                             info=f"{info}; {len(matches)} match(es) acknowledged")]
-    detail = [match_record(ln, entry, value) for ln, entry, value in matches]
+    detail = [match_data(ln, value, entry.id) for ln, entry, value in matches]
     findings = ["Each match below is a judgment call, not a finding. Look at every one; "
                 "fix the content, or if all of them are fine, acknowledge them with:"]
     if scope in ("staged", "message"):
@@ -175,7 +169,7 @@ def _judgment_check(repo_path: str, config, scan_input, acknowledged: bool) -> L
         for sha in dict.fromkeys(ln.commit for ln, _, _ in matches if ln.commit):
             findings.append(f"  git-scan ack --commit {sha[:12]}")
     for ln, entry, value in matches:
-        findings.append(f"{ln.where()} [{entry.label}] {value}")
+        findings.append(f"{ln.where()} [{entry.label}] {value[:40]}")
         if entry.specifics:
             findings.append(f"    {entry.id}: {entry.specifics}")
     return [CheckResult("Judgment", False, findings,
@@ -193,7 +187,7 @@ def _warn_check(config, scan_input) -> List[CheckResult]:
     info = f"{len(entries)} entries"
     if not matches:
         return [CheckResult("Warnings", True, [], info=f"{info}; no matches")]
-    findings = [f"{ln.where()} [{entry.label}] {value}" for ln, entry, value in matches]
+    findings = [f"{ln.where()} [{entry.label}] {value[:40]}" for ln, entry, value in matches]
     return [CheckResult("Warnings", True, findings,
                         info=f"{info}; {len(matches)} match(es), reported and passed")]
 
@@ -207,7 +201,7 @@ def run_checks(repo_path: str, config=None, scan_input=None, acknowledged: bool 
     if not compiled:
         return [CheckResult("Patterns", True, [], skipped=True)] + judgment + warnings
 
-    findings = []
+    findings, data = [], []
     ignored_count = 0
     lines = scan_input.content if scan_input else []
 
@@ -226,6 +220,7 @@ def run_checks(repo_path: str, config=None, scan_input=None, acknowledged: bool 
                 ignored_count += 1
             else:
                 findings.append(f"{ln.where()} [{entry.label}] {match.group(0)[:40]}")
+                data += [match_data(ln, m.group(0), entry.id) for m in entry.regex.finditer(ln.text)]
 
     counts = config.pattern_counts if config else {}
     info = (f"{counts.get('personal', 0)} personal, {counts.get('built-in', 0)} built-in, "
@@ -233,4 +228,5 @@ def run_checks(repo_path: str, config=None, scan_input=None, acknowledged: bool 
             f"{len(scan_input.files) if scan_input else 0} files")
     if ignored_count:
         info += f", {ignored_count} ignored"
-    return [CheckResult("Patterns", not findings, findings[:20], info=info)] + judgment + warnings
+    return [CheckResult("Patterns", not findings, findings[:20], info=info,
+                        data=data)] + judgment + warnings

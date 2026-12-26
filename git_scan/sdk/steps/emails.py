@@ -3,7 +3,7 @@
 import re
 from typing import List
 
-from ..utils import CheckResult
+from ..utils import CheckResult, match_data
 
 EMAIL_PATTERN = re.compile(r"[a-z0-9._%+-]{2,}@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
 
@@ -37,13 +37,16 @@ def _is_ignored(email: str, allowed: set) -> bool:
 
 def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[CheckResult]:
     allowed = {e.lower() for e in (config.raw.get("allowed_emails", []) if config else [])}
-    findings, seen = [], set()
+    findings, data, seen = [], [], set()
     lines = (scan_input.content + scan_input.names) if scan_input else []
     for ln in lines:
         for m in EMAIL_PATTERN.finditer(ln.text):
             email = m.group(0).lower().lstrip("+-")
-            if email in seen or _is_ignored(email, allowed):
+            if _is_ignored(email, allowed):
+                continue
+            data.append(match_data(ln, email))
+            if email in seen:
                 continue
             seen.add(email)
             findings.append(f"{ln.where()} {email}")
-    return [CheckResult("Email addresses", not findings, findings[:10])]
+    return [CheckResult("Email addresses", not findings, findings[:10], data=data)]

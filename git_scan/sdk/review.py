@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
-from . import marks, relaxed
+from . import deletions, marks, relaxed
 from .config import entry_match, load_config, MergedConfig, MATCHES, require_user_config_enabled
 from .sources import LOG_ARGS
 from .steps.patterns import compile_patterns
@@ -238,6 +238,18 @@ def build_prompt(mode: str, catalog: dict, records: List[dict],
     return "\n".join(parts)
 
 
+def _withhold(record: dict, approved: set) -> None:
+    """Take a commit's approved deletions out of what the reviewer is sent:
+    the text of those lines, and any acknowledged match on one of them."""
+    record["patch"] = deletions.withhold(record["patch"], approved)
+    places = {(path, line) for path, line, _ in approved}
+    acks = [a for a in record.get("acks") or []
+            if a.get("side") != "removed" or (a.get("path"), a.get("line")) not in places]
+    record.pop("acks", None)
+    if acks:
+        record["acks"] = acks
+
+
 def _batches(records: List[dict], limit: int) -> List[List[dict]]:
     out: List[List[dict]] = [[]]
     size = 0
@@ -411,6 +423,14 @@ def review(repo_path: str = ".", commits: Optional[List[str]] = None,
     for r, note in zip(records, (marks.review_note(r["sha"], repo_path) for r in records)):
         if note.get("scan_acks"):
             r["acks"] = note["scan_acks"]
+    if relaxed.commit_mode(repo_path, config):
+        approved = deletions.approved_for(repo_path, todo)
+        for r in records:
+            if r["sha"] in approved:
+                _withhold(r, approved[r["sha"]])
+        if approved:
+            say(f"{len(approved)} commit(s) with approved deletions; the text of those lines is "
+                "withheld from the reviewer")
     batches = _batches(records, batch_bytes)
     result.batches = len(batches)
     say(f"reviewing {len(todo)} commit(s) in {len(batches)} batch(es) with {name}"

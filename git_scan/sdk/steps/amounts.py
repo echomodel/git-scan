@@ -3,7 +3,7 @@
 import re
 from typing import List
 
-from ..utils import CheckResult
+from ..utils import CheckResult, match_data
 
 DOLLAR_PATTERN = re.compile(r"\$[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?")
 
@@ -51,18 +51,20 @@ def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[C
             if is_acceptable(amount_str):
                 continue
             if amount >= large_threshold:
-                large_findings.append(f"{ln.where()} {amount_str}")
+                large_findings.append((ln, amount_str))
             if amount >= nonround_threshold and not is_round(amount):
-                nonround_findings.append(f"{ln.where()} {amount_str}")
+                nonround_findings.append((ln, amount_str))
             cents = round((amount % 1) * 100)
             if cents != 0 and amount >= cents_threshold:
-                cents_findings.append(f"{ln.where()} {amount_str}")
+                cents_findings.append((ln, amount_str))
 
-    def _result(name: str, findings: List[str]) -> CheckResult:
+    def _result(name: str, matches: list) -> CheckResult:
+        findings = [f"{ln.where()} {amount}" for ln, amount in matches]
         if mode == "warn":
             info = f"{len(findings)} match(es), reported and passed" if findings else None
             return CheckResult(name, True, findings[:10], info=info)
-        return CheckResult(name, not findings, findings[:10])
+        return CheckResult(name, not findings, findings[:10],
+                           data=[match_data(ln, amount) for ln, amount in matches])
 
     return [
         _result(f"Large amounts (>= ${large_threshold:,})", large_findings),

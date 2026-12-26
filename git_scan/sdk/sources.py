@@ -39,7 +39,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Iterable, Iterator, List, Optional, Tuple
 
 DIFF_ARGS = ["-c", "core.quotepath=false", "diff", "-U0", "-M", "--no-color",
              "--no-ext-diff", "--no-prefix"]
@@ -141,10 +141,15 @@ def _git(repo_path: str, *args: str) -> str:
 
 def parse_diff(diff_text: str, source: str, commit: Optional[str] = None) -> List[Line]:
     """Turn unified diff output (``-U0``, ``--no-prefix``) into lines."""
-    lines: List[Line] = []
+    return [ln for _, ln in iter_diff(diff_text, source, commit)]
+
+
+def iter_diff(diff_text: str, source: str,
+              commit: Optional[str] = None) -> Iterator[Tuple[int, Line]]:
+    """:func:`parse_diff`, each line with its index in ``diff_text.splitlines()``."""
     file: Optional[str] = None
     old_no = new_no = 0
-    for raw in diff_text.splitlines():
+    for i, raw in enumerate(diff_text.splitlines()):
         if raw.startswith("diff --git "):
             file = None
             continue
@@ -165,12 +170,11 @@ def parse_diff(diff_text: str, source: str, commit: Optional[str] = None) -> Lis
         if file is None or raw.startswith("\\ "):
             continue
         if raw.startswith("+"):
-            lines.append(Line(raw[1:], file, source, "added", new_no, commit))
+            yield i, Line(raw[1:], file, source, "added", new_no, commit)
             new_no += 1
         elif raw.startswith("-"):
-            lines.append(Line(raw[1:], file, source, "removed", old_no, commit))
+            yield i, Line(raw[1:], file, source, "removed", old_no, commit)
             old_no += 1
-    return lines
 
 
 def staged_lines(repo_path: str) -> List[Line]:

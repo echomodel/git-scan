@@ -11,7 +11,7 @@ from git_scan.sdk.scanner import run_scan, push_scan, InvalidStepError, ScanUsag
 from git_scan.sdk.steps import get_step_names
 from git_scan.sdk import user_patterns as up
 from git_scan.sdk.hooks import install_hook, uninstall_hook, status, format_status, HookError
-from git_scan.sdk import marks
+from git_scan.sdk import deletions, marks
 from git_scan.sdk import review as review_sdk
 from git_scan.sdk import relaxed as relaxed_sdk
 from git_scan.sdk import hosts as hosts_sdk
@@ -163,6 +163,7 @@ def run(path, deep, step, unstaged, untracked, verbose, hide_skipped, commit, re
         click.echo(f"{len(report.commits)} commit(s) read; {len(report.marked)} clean; "
                    "the push gate will not scan those again")
     if report.failed:
+        _echo_deletions_hint(report)
         click.echo(click.style(f"FAILED: {report.failed_count} check(s) found issues",
                                fg="red", bold=True))
         sys.exit(1)
@@ -235,6 +236,72 @@ def ack(rev):
     for f in shown:
         click.echo(f"  {f}")
     click.echo("Stage anything more and the acknowledgement must be given again.")
+
+
+@cli.command("approve-deletions")
+@click.option("--commit", "rev", default=None, metavar="REV",
+              help="A commit already made instead of the staged change.")
+@click.option("--yes", is_flag=True,
+              help="Record the approval. Only on the user's yes to the list shown without it.")
+@click.option("--verbose", "-v", is_flag=True,
+              help="Also show the covered lines that the scan doesn't flag.")
+def approve_deletions(rev, yes, verbose):
+    """Let one change delete what the scan or the review refuses.
+
+    A removed line is refused like an added one, because deleting a value
+    leaves it in history. In a private repository, when the value is already
+    on the remote's default branch, the user can approve the deletion.
+    Without --yes this lists what an approval would cover and records
+    nothing. Show the user that list, and pass --yes only when they say so.
+
+    \b
+    Refused unless:
+      the repository is eligible for a relaxed review (git-scan relax) and
+        its host, asked again, still reports it private;
+      every flagged line is on the remote's default branch already, where
+        this work forked from it;
+      no flagged value is still in what the change adds.
+
+    The approval covers the removed lines of this one change, whatever rule
+    they match, for the commit hooks, the privacy review and the push gate.
+    What the change adds, its message, and file names are checked as always.
+    Stage anything more, or rewrite the commit, and it must be given again.
+    A deleted credential is still in history: revoke it.
+    """
+    try:
+        found = (deletions.approve if yes else deletions.examine)(".", rev)
+    except (deletions.DeletionError, ConfigError, marks.MarkError) as e:
+        _fail(e)
+    what = f"commit {found.commit[:12]}" if found.commit else "the staged change"
+    click.echo(f"{'approved' if yes else 'to approve'}: {len(found.lines)} line(s) removed by "
+               f"{what}, all already on {found.base} ({found.basis})")
+    click.echo(f"The scan flags on them: {len(found.findings) or 'nothing'}")
+    for f in found.findings:
+        click.echo(f"  {f}")
+    if verbose:
+        click.echo("Every line covered:")
+        for ln in found.lines:
+            click.echo(f"  {ln.where()} {ln.text}")
+    elif not yes:
+        click.echo("The reviewer will not see any of the lines covered; -v shows them all.")
+    if found.uncovered:
+        click.echo(f"Not covered, and checked as always: {len(found.uncovered)} removed line(s) "
+                   f"not on {found.base}")
+    if yes:
+        click.echo("The deleted text is still in the repository's history.")
+    else:
+        click.echo("Nothing recorded. If the user approves: git-scan approve-deletions "
+                   + (f"--commit {found.commit[:12]} " if found.commit else "") + "--yes")
+
+
+def _echo_deletions_hint(report, err=False):
+    """After a refusal that is about removed lines only, where the user may
+    approve them."""
+    if report.relaxed and report.only_deletions:
+        click.echo("Every finding is on a deleted line. The user can approve deleting what is "
+                   "already on the remote's", err=err)
+        click.echo("default branch; list it for them with: git-scan approve-deletions"
+                   + (" --commit <sha>" if report.scope == "commits" else ""), err=err)
 
 
 @cli.group(invoke_without_command=True)
@@ -539,6 +606,7 @@ def push_check(remote, url):
         sys.exit(1)
     if result.scan is not None and result.scan.failed:
         _echo_checks(result.scan, failed_only=True, err=True)
+        _echo_deletions_hint(result.scan, err=True)
         click.echo(err=True)
         click.echo(marks.format_push_result(result), err=True)
         sys.exit(1)

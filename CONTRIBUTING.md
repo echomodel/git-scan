@@ -13,6 +13,7 @@ git_scan/
     hooks.py            # hook installation and status: pre-commit, commit-msg, push gate
     marks.py            # marks on commits, staged-tree records, outgoing commits for a push
     review.py           # the privacy review: prompt assembly, runner, result validation, marks
+    deletions.py        # approved deletions: what qualifies, the record, applying it
     relaxed.py          # relaxed review: eligibility in .git/config, use per review
     hosts.py            # git hosts and their providers (visibility checks), plugin discovery
     entropy.py          # Shannon-entropy detector and exclusions
@@ -91,6 +92,8 @@ Design decisions behind this:
 
 - **Removed lines are scanned.** Deleting a secret does not remove it from
   history; reporting it on the way out is the reminder to rewrite history.
+  The one exception is a deletion the user approved for one change in a
+  private repository (see "Approved deletions" under the push gate).
 - **No context lines (`-U0`).** Unchanged neighbours of a change are never
   reported, so a busy file does not get re-audited on every commit. Content
   already in the repository is the job of an audit, not the hook.
@@ -141,7 +144,10 @@ runner converts an exception into a failing check.
    `scan_input.content` (and `scan_input.names` if the check belongs on
    names; see the rule above). Start every finding with `line.where()`.
 2. Return one `CheckResult` per thing the output should report, with a
-   short `info` string (counts, thresholds) for the pass line.
+   short `info` string (counts, thresholds) for the pass line. A check that
+   reads content lines puts every match in `data` (`utils.match_data`), in
+   full and uncapped: approving a deletion depends on it, and is refused
+   when a failing check has no `data`.
 3. Add `tests/unit/test_scan_<name>.py`: real repositories, staged content,
    both a hit and a miss, and the removed-line case if it applies.
 4. Add the check to the table in the README.
@@ -375,7 +381,8 @@ they reach the privacy review. For commits already made,
 `ack --commit` runs the commit scan with `acknowledge_judgment=True`, which
 the steps receive as `acknowledged`; a clean result marks the commit
 `scanned` through the normal path, so there is no second label. Nothing an
-acknowledgement does can clear a finding from another check.
+acknowledgement does can clear a finding from another check. Approving a
+deletion is a separate command with its own record.
 
 `specifics` (any entry) and the top-level `notes` list are text the
 scanner never reads, except that the Judgment check shows an entry's
@@ -445,7 +452,7 @@ records a review. Rules:
 - **Review notes are JSON beside the labels, never in them.** A second
   notes ref (`marks.REVIEW_REF`, written through
   `marks.update_review_note`) holds one JSON object per commit:
-  `scan_acks` from the post-commit hook, and `findings` and `mode` from a
+  `scan_acks` and `approved_deletions` from the post-commit hook, and `findings` and `mode` from a
   review that flagged the commit (`review.save_findings`: every commit of
   a flagged batch gets its latest list, empty when the findings are
   elsewhere; a finding is saved on the commit its location names, on none
@@ -565,6 +572,34 @@ records a review. Rules:
   are printed. git-scan never filters findings against acks: deciding
   whether what the reviewer sees is what was accepted is a judgment, and
   the reviewer is the one judging context.
+- **Approved deletions.** `sdk/deletions.py`: `git-scan
+  approve-deletions` lists what an approval of one change would cover, and
+  with `--yes` records it. It is the only way a removed line goes unchecked,
+  and it needs all of: `relaxed.check_use` (eligible, and the host says
+  private now); every flagged removed line present, as a whole line, in the
+  commit of `origin`'s default branch the work forked from; no flagged value
+  in the change's added lines (or its message, for a commit). It covers
+  every removed line that is on that branch, flagged or not, because the
+  reviewer flags values no pattern names. Removed lines that aren't on it
+  stay checked. No rule's `match` matters, `block` included, and no
+  configuration changes.
+  - *Applied to the input, not to the findings.* `drop_approved` takes the
+    lines out of the `ScanInput`, and `withhold` replaces their text in the
+    patch the reviewer gets, along with the context after each `@@`, which
+    can quote one. Nothing has to match a finding back to an approval, and
+    the reviewer has nothing to decide.
+  - *Only while `relaxed.commit_mode` holds*, in a public review as in a
+    relaxed one. A clone that stops qualifying checks those lines again.
+  - *One change.* The staged record holds the tree and the commit it sits
+    on; the post-commit hook carries it into the new commit's review note
+    (`approved_deletions`) when both fit. An amend has another parent, so it
+    gets neither the approval nor `scanned`, and the gate scans it whole;
+    `--commit` approves a commit that exists. The record is each line's path,
+    number and digest, never its text.
+  - *git-scan can't tell who typed `--yes`.* That it is the user's decision
+    is the safe-commit skill's rule, as with `git-scan relax`.
+  - Old file names are not lines: a reviewer's finding on the name of a
+    deleted file is not covered.
 - **`review ack` accepts saved findings, all or none.**
   `review.ack_findings` refuses when no findings are saved or when any
   saved finding's `match` is `block`; otherwise it adds `reviewed`. The
