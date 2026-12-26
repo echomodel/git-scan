@@ -15,7 +15,7 @@ from .config import (
 from .sources import collect, ScanInput, RevisionError
 from .utils import CheckResult
 from .steps import run_all_steps, get_step_names
-from . import marks, relaxed
+from . import deletions, marks, relaxed
 
 
 class InvalidStepError(ValueError):
@@ -40,6 +40,13 @@ class ScanReport:
     @property
     def failed(self) -> bool:
         return bool(self.refusal) or any(not c.passed and not c.skipped for c in self.checks)
+
+    @property
+    def only_deletions(self) -> bool:
+        """Whether the scan failed, and only on removed lines."""
+        failing = [c for c in self.checks if not c.passed and not c.skipped]
+        return bool(failing) and not self.refusal and all(
+            c.data and all(m["side"] == "removed" for m in c.data) for c in failing)
 
     @property
     def passed_count(self) -> int:
@@ -177,7 +184,8 @@ def run_scan(
     ``relaxed`` value where it has one when the clone is eligible for a
     relaxed review and its host reports it private
     (``relaxed.commit_mode``, from a recorded answer, so no network call per
-    commit). ``report.relaxed`` says why when it applied.
+    commit). ``report.relaxed`` says why when it applied. In that mode the
+    removed lines the user approved (``deletions.approve``) are not scanned.
     """
     if only_step is not None and only_step not in set(get_step_names()):
         raise InvalidStepError(
@@ -233,6 +241,10 @@ def run_scan(
         return report
     report.scope = scan_input.scope
     report.commits = scan_input.commits
+    dropped = deletions.drop_approved(repo_path, scan_input) if report.relaxed else 0
+    if dropped:
+        report.checks.append(CheckResult("Approved deletions", True,
+                                         info=f"{dropped} removed line(s) not scanned"))
 
     step_results = run_all_steps(
         repo_path, config=config, scan_input=scan_input, deep=deep,

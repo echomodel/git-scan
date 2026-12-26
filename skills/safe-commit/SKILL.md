@@ -341,6 +341,15 @@ the content has to change. The review's `acknowledged:` lines
 are matches the reviewer left out because of an earlier acknowledgement:
 include them in what you report.
 
+**When only deleted lines are blocked** in a repository already eligible
+for relaxed reviews, by the hook or the review, the user can approve the
+deletion. Run `git-scan approve-deletions` (`--commit <sha>` for a commit
+already made): it records nothing and lists what would be covered. Show the
+user that list, and run it again with `--yes` only on their yes to that list
+in this conversation; a yes covers that one change. A refusal is the answer:
+don't reshape the change to get past it. A deleted credential stays in
+history, so tell the user to revoke it.
+
 ## If content was pushed without a review
 
 If commits reached a remote without a review — a push slipped through, or a

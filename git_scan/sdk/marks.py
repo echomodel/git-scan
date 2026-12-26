@@ -35,13 +35,14 @@ records the tree whose judgment matches were acknowledged
 its tree is the one that passed and consumes both records
 (:func:`mark_if_scanned`). The acknowledgement record also lists the
 matches acknowledged, which the post-commit hook carries into the new
-commit's review note.
+commit's review note. An approval of the staged change's deletions
+(:func:`record_deletions`, see ``deletions``) travels the same way.
 
 Review notes are JSON kept beside the labels in a separate notes ref
 (``REVIEW_REF``), one object per commit: ``scan_acks`` (the judgment
-matches acknowledged at commit time) and, after a review that flagged the
-commit, ``findings`` and ``mode``. Like marks they are not pushed and do
-not follow a rewritten commit.
+matches acknowledged at commit time), ``approved_deletions``, and, after a
+review that flagged the commit, ``findings`` and ``mode``. Like marks they
+are not pushed and do not follow a rewritten commit.
 """
 
 from __future__ import annotations
@@ -62,6 +63,8 @@ ZERO = "0" * 40
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PASSED_FILE = "git-scan-passed-tree"
 _ACK_FILE = "git-scan-ack-tree"
+_DELETIONS_FILE = "git-scan-approved-deletions"
+DELETIONS = "approved_deletions"            # the review-note field an approval is kept in
 
 
 class MarkError(ValueError):
@@ -230,19 +233,55 @@ def forget_ack(repo_path: str = ".") -> None:
         (git_dir / _ACK_FILE).unlink(missing_ok=True)
 
 
+def record_deletions(repo_path: str, keys: List[list]) -> None:
+    """Remember the approved removed lines (``deletions.key``) of exactly the
+    current staged change: this tree, on top of this commit."""
+    git_dir = _git_dir(repo_path)
+    if git_dir:
+        (git_dir / _DELETIONS_FILE).write_text(json.dumps(
+            {"tree": _staged_tree(repo_path), "parent": _out(repo_path, "rev-parse", "HEAD"),
+             "lines": keys}) + "\n")
+
+
+def _read_deletions(repo_path: str) -> dict:
+    git_dir = _git_dir(repo_path)
+    try:
+        data = json.loads((git_dir / _DELETIONS_FILE).read_text()) if git_dir else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def approved_deletions(repo_path: str = ".") -> List[list]:
+    """The approved removed lines, if the approval was for exactly the
+    current staged change; else none."""
+    record = _read_deletions(repo_path)
+    if (record and record.get("tree") == _staged_tree(repo_path)
+            and record.get("parent") == _out(repo_path, "rev-parse", "HEAD")):
+        return record.get("lines") or []
+    return []
+
+
 def mark_if_scanned(repo_path: str = ".") -> bool:
     """Post-commit: mark HEAD ``scanned`` if its tree is the one that passed,
     and carry the acknowledged judgment matches, when the acknowledgement
-    was for that same tree, into HEAD's review notes (``scan_acks``).
+    was for that same tree, into HEAD's review notes (``scan_acks``), and
+    the approved deletions likewise.
 
-    Both staged records (passed scan, acknowledgement) are consumed either
-    way, so neither can apply to a later commit.
+    The staged records (passed scan, acknowledgement, approved deletions)
+    are consumed either way, so none can apply to a later commit.
+
+    An amended commit has the tree the approval was for and another parent,
+    so its patch is not the change that was approved: it gets neither the
+    approval nor the mark, and the push gate scans it whole.
     """
     git_dir = _git_dir(repo_path)
     if not git_dir:
         return False
     ack = _read_ack(repo_path)
     forget_ack(repo_path)
+    approved = _read_deletions(repo_path)
+    (git_dir / _DELETIONS_FILE).unlink(missing_ok=True)
     record = git_dir / _PASSED_FILE
     if not record.exists():
         return False
@@ -250,6 +289,10 @@ def mark_if_scanned(repo_path: str = ".") -> bool:
     record.unlink()
     head_tree = _out(repo_path, "rev-parse", "HEAD^{tree}")
     if passed and passed == head_tree:
+        if approved.get("tree") == head_tree:
+            if approved.get("parent") != _out(repo_path, "rev-parse", "HEAD^1"):
+                return False
+            update_review_note("HEAD", {DELETIONS: approved.get("lines") or []}, repo_path)
         sha = add_mark(SCANNED, "HEAD", repo_path)
         if ack and ack["tree"] == head_tree and ack.get("matches"):
             update_review_note(sha, {"scan_acks": ack["matches"]}, repo_path)
@@ -271,6 +314,12 @@ def review_note(commit: str, repo_path: str = ".") -> dict:
     except json.JSONDecodeError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def noted_commits(repo_path: str = ".") -> Set[str]:
+    """The commits (full ids) that have a review note, in one git call."""
+    listed = _out(repo_path, "notes", f"--ref={REVIEW_REF}", "list")
+    return {ln.split()[1] for ln in listed.splitlines() if len(ln.split()) == 2}
 
 
 def review_notes(commits: Iterable[str], repo_path: str = ".") -> Dict[str, dict]:

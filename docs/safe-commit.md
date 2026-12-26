@@ -82,6 +82,17 @@ in front of the user, and offers `review ack` as one of the ways to
 resolve the findings, run only on their yes for that commit, because
 accepting a judgment call is the user's decision, never the agent's.
 
+## Approving a deletion
+
+`git-scan approve-deletions` lets one change remove what is already on the
+remote's default branch of a private repository. git-scan checks everything
+it can: eligibility, privacy, that the content is already there, that no
+flagged value is added back. It can't tell who typed `--yes`, so the skill
+carries that part: list first, show the user, record only on their yes to
+that list. The skill doesn't offer it where the clone isn't eligible, and
+never runs `git-scan relax` to get there, which has its own consent rule.
+Needs git-scan 0.16.0 or later.
+
 ## Warnings
 
 A `match: warn` entry's matches are listed under a passing `Warnings`

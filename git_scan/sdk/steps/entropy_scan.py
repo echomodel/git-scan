@@ -10,7 +10,7 @@ from ..entropy import (
     check_secret, extract_tokens,
     build_excluded_content_strings, filter_entropy_findings,
 )
-from ..utils import CheckResult
+from ..utils import CheckResult, match_data
 
 
 def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[CheckResult]:
@@ -39,6 +39,7 @@ def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[C
                 if result["flagged"]:
                     file_findings.append({
                         "file": file_path,
+                        "line": ln,
                         "where": ln.where(),
                         "matched_text": token,
                         "entropy": result["entropy"],
@@ -55,4 +56,5 @@ def run_checks(repo_path: str, config=None, scan_input=None, **kwargs) -> List[C
     info = f"{len(grouped)} files"
     if all_suppressed:
         info += f", {len(all_suppressed)} excluded"
-    return [CheckResult("Entropy scan", not all_findings, findings_text, info=info)]
+    return [CheckResult("Entropy scan", not all_findings, findings_text, info=info,
+                        data=[match_data(f["line"], f["matched_text"]) for f in all_findings])]

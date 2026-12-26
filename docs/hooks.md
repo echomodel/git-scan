@@ -76,6 +76,26 @@ git-scan's local metadata (scanned/reviewed marks, saved findings, commit-time a
 
 ---
 
+## Approving a deletion
+
+A deleted line is scanned and reviewed like an added one, because deleting a value leaves it in history. That can block the cleanup itself: a commit that takes an address out of a private repository is refused for containing the address. You can let one change through:
+
+```bash
+git-scan approve-deletions                 # list what would be covered; records nothing
+git-scan approve-deletions --yes           # approve it for the staged change
+git-scan approve-deletions --commit SHA    # the same for a commit already made (add --yes)
+```
+
+It is refused unless:
+
+- the clone is eligible for relaxed reviews (`git-scan relax`) and its host, asked again, still reports it private;
+- every flagged line is already on the remote's default branch, where your work forked from it. A secret added and deleted in unpushed commits doesn't qualify;
+- no flagged value is still in what the change adds. A moved or reworded line is not a deletion.
+
+The approval covers that one change's deleted lines, whatever rule they match, for the commit hooks, the privacy review (which gets the patch with their text withheld) and the push gate. Added lines, the commit message and file names are checked as always, and no configuration changes. Stage anything more, amend or rebase, and it must be given again. A deleted credential is still in history: revoke it.
+
+---
+
 ## CLI usage
 
 ```bash

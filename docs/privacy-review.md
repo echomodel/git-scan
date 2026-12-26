@@ -45,6 +45,8 @@ FAILED: fix the content in those commits and review again; nothing was recorded 
 - **Honours commit-time `git-scan ack`.** Acknowledged matches on judgment entries are passed beside the commit so the reviewer can honour them without re-flagging.
 - **Saved findings & `review ack`.** Flagged commits save their findings in local git metadata (never pushed). Inspect with `git-scan review show <sha>`, and if every finding is a judgment call that is fine in context, accept with `git-scan review ack <sha>`. Findings on `block` entries cannot be acknowledged — fix the content.
 
+- **Approved deletions are withheld.** The text of deleted lines you approved with [`git-scan approve-deletions`](hooks.md#approving-a-deletion) is not sent to the reviewer.
+
 ---
 
 ## Configuring the runner
